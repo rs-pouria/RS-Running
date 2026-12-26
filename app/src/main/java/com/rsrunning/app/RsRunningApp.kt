@@ -14,17 +14,19 @@ class RsRunningApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        NotificationChannels.createAll(this)
+        runCatching { NotificationChannels.createAll(this) }
 
         // Configure OSMDroid tile cache locally with clean User-Agent
-        Configuration.getInstance().apply {
-            userAgentValue = "RS-Running/1.0 (OpenSource Local Fitness Tracker)"
-            osmdroidBasePath = File(filesDir, "osmdroid")
-            osmdroidTileCache = File(cacheDir, "osmdroid_tiles")
-            tileFileSystemCacheMaxBytes = 120L * 1024L * 1024L
+        runCatching {
+            Configuration.getInstance().apply {
+                userAgentValue = "RS-Running/2.0 (OpenSource Local Fitness Tracker)"
+                osmdroidBasePath = File(filesDir, "osmdroid").apply { mkdirs() }
+                osmdroidTileCache = File(cacheDir, "osmdroid_tiles").apply { mkdirs() }
+                tileFileSystemCacheMaxBytes = 120L * 1024L * 1024L
+            }
         }
 
-        if (preferences.current.reminderEnabled) {
+        if (runCatching { preferences.current.reminderEnabled }.getOrDefault(false)) {
             runCatching {
                 ReminderReceiver.scheduleDaily(
                     this,

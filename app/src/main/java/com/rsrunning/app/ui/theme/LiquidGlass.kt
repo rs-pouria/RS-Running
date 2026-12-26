@@ -39,23 +39,25 @@ uniform float2 uSize;
 uniform float4 uBaseTop;
 uniform float4 uBaseBottom;
 half4 main(float2 coord) {
-    float2 uv = coord / max(uSize, float2(1.0));
+    float2 uv = coord / max(uSize, float2(1.0, 1.0));
     float grad = clamp(uv.y * 0.8 + uv.x * 0.25, 0.0, 1.0);
     float4 base = mix(uBaseTop, uBaseBottom, grad);
-    // Diagonal specular caustic band mimicking curved optical glass
+    // Diagonal specular caustic band (using d*d to avoid undefined pow with negative base)
     float diag = uv.x * 0.72 + uv.y * 0.68;
-    float sheen = exp(-pow((diag - 0.22) * 5.2, 2.0)) * 0.14;
+    float d = (diag - 0.22) * 5.2;
+    float sheen = exp(-(d * d)) * 0.14;
     // Soft meniscus edge refraction near top-left & bottom-right corners
     float edgeTop = exp(-uv.y * 14.0) * 0.16;
     float edgeLeft = exp(-uv.x * 16.0) * 0.08;
     float edgeBot = exp(-(1.0 - uv.y) * 18.0) * 0.06;
-    // Tiny subtle cool/warm dispersion tint
     float3 disp = float3(
-        edgeTop * 0.96 + sheen * 1.04 + edgeBot * 0.9,
+        edgeTop * 0.96 + sheen * 1.04 + edgeBot * 0.90,
         edgeTop * 1.00 + sheen * 1.00 + edgeBot * 0.94,
         edgeTop * 1.06 + sheen * 0.98 + edgeBot * 1.02
     );
-    return half4(clamp(base.rgb + disp * 0.45 + float3(edgeLeft * 0.3), 0.0, 1.0), clamp(base.a + sheen * 0.35 + edgeTop * 0.25, 0.0, 0.92));
+    float3 rgb = clamp(base.rgb + disp * 0.45 + float3(edgeLeft * 0.3), 0.0, 1.0);
+    float a = clamp(base.a + sheen * 0.35 + edgeTop * 0.25, 0.0, 0.92);
+    return half4(half(rgb.r), half(rgb.g), half(rgb.b), half(a));
 }
 """
 
@@ -86,6 +88,16 @@ fun Modifier.liquidGlass(
         )
     )
 
+    val fallbackBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.0f to topColor,
+            0.45f to Color.White.copy(alpha = (botColor.alpha + topColor.alpha) * 0.42f),
+            1.0f to botColor
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(600f, 600f)
+    )
+
     val shadowMod = if (perfMode == PerfMode.BATTERY || elevation <= 0.dp) {
         this
     } else {
@@ -101,11 +113,16 @@ fun Modifier.liquidGlass(
         shadowMod
             .clip(shape)
             .drawWithCache {
-                val shader = createLiquidShader(size, topColor, botColor)
-                val shaderBrush = ShaderBrush(shader)
+                val shaderBrush = if (size.width > 1f && size.height > 1f) {
+                    runCatching { ShaderBrush(createLiquidShader(size, topColor, botColor)) }.getOrNull()
+                } else null
                 val r = cornerRadius.toPx()
                 onDrawBehind {
-                    drawRect(brush = shaderBrush)
+                    if (shaderBrush != null) {
+                        drawRect(brush = shaderBrush)
+                    } else {
+                        drawRect(brush = fallbackBrush)
+                    }
                     // Inner micro specular rim line
                     drawRoundRect(
                         brush = Brush.verticalGradient(
@@ -123,17 +140,7 @@ fun Modifier.liquidGlass(
     } else {
         shadowMod
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colorStops = arrayOf(
-                        0.0f to topColor,
-                        0.45f to Color.White.copy(alpha = (botColor.alpha + topColor.alpha) * 0.42f),
-                        1.0f to botColor
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(600f, 600f)
-                )
-            )
+            .background(fallbackBrush)
             .drawBehind {
                 // Specular top-edge meniscus highlight
                 drawLine(

@@ -60,14 +60,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             monthlyGoalKm = s.monthlyGoalKm,
             dailyStepsGoal = s.dailyStepsGoal
         )
-        prefs.saveWidgetSnapshot(
-            weekDistanceMeters = stats.weekDistanceMeters,
-            weekGoalMeters = stats.weekGoalMeters,
-            streakDays = stats.streakDays,
-            weekRuns = stats.weekRunsCount,
-            todaySteps = stats.todaySteps
-        )
-        WidgetRenderer.updateAllWidgets(app)
+        runCatching {
+            prefs.saveWidgetSnapshot(
+                weekDistanceMeters = stats.weekDistanceMeters,
+                weekGoalMeters = stats.weekGoalMeters,
+                streakDays = stats.streakDays,
+                weekRuns = stats.weekRunsCount,
+                todaySteps = stats.todaySteps
+            )
+            WidgetRenderer.updateAllWidgets(app)
+        }
         stats
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
@@ -77,7 +79,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            LegacyCleanup.purgeLegacySamplesIfNeeded(db, prefs)
+            runCatching { LegacyCleanup.purgeLegacySamplesIfNeeded(db, prefs) }
         }
     }
 

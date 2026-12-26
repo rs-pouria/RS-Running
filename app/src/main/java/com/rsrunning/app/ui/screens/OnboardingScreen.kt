@@ -86,7 +86,7 @@ fun OnboardingScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Image(
-            painter = painterResource(id = R.mipmap.ic_launcher),
+            painter = painterResource(id = R.drawable.brand_logo),
             contentDescription = "RS Running",
             modifier = Modifier
                 .size(88.dp)
