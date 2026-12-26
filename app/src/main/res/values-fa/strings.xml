@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RS Running</string>
+    <string name="widget_daily_name">RS Running • پیشرفت روزانه</string>
+    <string name="widget_compact_name">RS Running • شروع سریع</string>
+    <string name="widget_daily_desc">حلقه پیشرفت هفتگی، مسافت، استریک و شروع سریع تمرین با طراحی شیشه مایع تاریک.</string>
+    <string name="widget_compact_desc">شمارنده استریک و شروع فوری ردیابی GPS.</string>
+    <string name="notif_channel_tracking">ردیابی زنده تمرین</string>
+    <string name="notif_channel_tracking_desc">نمایش لحظه‌ای مسافت، پیس و دکمه‌های کنترل هنگام پیاده‌روی یا دویدن.</string>
+    <string name="notif_channel_splits">اعلان‌های اسپلیت و رکورد</string>
+    <string name="notif_channel_splits_desc">اعلان خودکار هر کیلومتر و جشن ثبت رکورد شخصی جدید.</string>
+    <string name="notif_channel_reminders">یادآور استریک و اهداف</string>
+    <string name="notif_channel_reminders_desc">یادآوری روزانه برای حفظ زنجیره فعالیت و رسیدن به هدف هفتگی.</string>
+    <string name="action_pause">توقف</string>
+    <string name="action_resume">ادامه</string>
+    <string name="action_lap">دور جدید</string>
+    <string name="action_finish">پایان</string>
+</resources>

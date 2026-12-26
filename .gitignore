@@ -1,0 +1,25 @@
+# Built artifacts & caches
+*.apk
+*.aab
+*.dex
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Local config & secrets (NEVER commit signing keys!)
+local.properties
+keystore.properties
+signing/
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

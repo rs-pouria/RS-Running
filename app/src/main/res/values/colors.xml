@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rs_bg_dark">#2F343C</color>
+    <color name="rs_surface_glass">#36FFFFFF</color>
+    <color name="rs_obsidian">#14161A</color>
+    <color name="rs_white">#F5F7FA</color>
+    <color name="rs_muted">#B8BFC9</color>
+    <color name="rs_accent_gold">#E8C468</color>
+    <color name="ic_launcher_background">#242830</color>
+</resources>

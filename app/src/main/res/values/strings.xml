@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RS Running</string>
+    <string name="widget_daily_name">RS Running • Daily Glass</string>
+    <string name="widget_compact_name">RS Running • Quick Start</string>
+    <string name="widget_daily_desc">Weekly progress ring, distance, streak, and instant workout start in dark liquid glass.</string>
+    <string name="widget_compact_desc">Compact streak counter and one-tap live GPS start.</string>
+    <string name="notif_channel_tracking">Live Workout Tracking</string>
+    <string name="notif_channel_tracking_desc">Real-time distance, pace, and workout controls while running or walking.</string>
+    <string name="notif_channel_splits">Split &amp; Milestone Alerts</string>
+    <string name="notif_channel_splits_desc">Instant pace alerts at every kilometer or mile split and new personal records.</string>
+    <string name="notif_channel_reminders">Daily Streak &amp; Goals</string>
+    <string name="notif_channel_reminders_desc">Gentle daily reminders to keep your active streak alive.</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_lap">Lap</string>
+    <string name="action_finish">Finish</string>
+</resources>
