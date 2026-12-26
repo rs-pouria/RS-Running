@@ -94,8 +94,8 @@ class TrackingEngineTest {
         assertEquals("--:--", FormatUtils.formatPace(0.0, UnitSystem.METRIC))
         assertEquals("--:--", FormatUtils.formatPace(Double.NaN, UnitSystem.METRIC))
         assertEquals("5:00", FormatUtils.formatPace(300.0, UnitSystem.METRIC))
-        assertEquals("1.00 km", FormatUtils.formatDistanceWithUnit(1000.0, UnitSystem.METRIC))
-        assertEquals("1.00 mi", FormatUtils.formatDistanceWithUnit(1609.344, UnitSystem.IMPERIAL))
+        assertEquals("\u20661.00 km\u2069", FormatUtils.formatDistanceWithUnit(1000.0, UnitSystem.METRIC))
+        assertEquals("\u20661.00 mi\u2069", FormatUtils.formatDistanceWithUnit(1609.344, UnitSystem.IMPERIAL))
         assertEquals("10:05", FormatUtils.formatDuration(605_000L))
         assertEquals("1:01:05", FormatUtils.formatDuration(3_665_000L))
     }

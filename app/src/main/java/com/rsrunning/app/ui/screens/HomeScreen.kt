@@ -122,8 +122,8 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(top = 12.dp, bottom = 136.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         // Top Greeting Row
         item {
@@ -391,24 +391,24 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp)
-                        .padding(24.dp),
+                        .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp)
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(p.obsidian)
                             .border(1.dp, p.accentGold.copy(alpha = 0.45f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = p.accentGold, modifier = Modifier.size(28.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, tint = p.accentGold, modifier = Modifier.size(24.dp))
                     }
                     Text(
                         text = L.noWorkoutsTitle(isFa),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = p.textPrimary,
                         textAlign = TextAlign.Center
                     )
@@ -421,24 +421,26 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp),
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
                             onClick = onStartQuickTrack,
                             colors = ButtonDefaults.buttonColors(containerColor = p.obsidian, contentColor = p.textPrimary),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.weight(1.2f)
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1.25f)
                         ) {
-                            Text(L.startFirstWorkout(isFa), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                            Text(L.startFirstWorkout(isFa), maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Button(
                             onClick = { showManualDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.textPrimary),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier.weight(0.9f)
                         ) {
-                            Text(L.addManualWorkout(isFa), maxLines = 1)
+                            Text(L.addManualWorkout(isFa), maxLines = 1, fontSize = 12.sp)
                         }
                     }
                 }
@@ -542,9 +544,9 @@ private fun GoalGlassCard(
     val p = LocalRsPalette.current
     Column(
         modifier = Modifier
-            .width(154.dp)
-            .height(144.dp)
-            .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp, elevation = 8.dp)
+            .width(148.dp)
+            .height(128.dp)
+            .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp)
             .clickable { onClick() }
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween

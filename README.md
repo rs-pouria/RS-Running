@@ -6,7 +6,7 @@
 
 **اپلیکیشن متن‌باز، حرفه‌ای و ۱۰۰٪ لوکال رصد پیاده‌روی، دویدن و دوچرخه‌سواری با رابط کاربری شیشه مایع (Liquid Glass) و نقشه واقعی**
 
-[![نسخه](https://img.shields.io/badge/Version-2.0.1-E8C468?style=flat-square)](#)
+[![نسخه](https://img.shields.io/badge/Version-2.1.0-E8C468?style=flat-square)](#)
 [![اندروید](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-14161A?style=flat-square)](#)
 [![حریم خصوصی](https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Zero%20Cloud-7AE5B5?style=flat-square)](#)
 [![زبان](https://img.shields.io/badge/Language-%D9%81%D8%A7%D8%B1%D8%B3%DB%8C%20RTL%20%7C%20English-F5F7FA?style=flat-square)](#)
@@ -14,7 +14,7 @@
 
 <br/>
 
-**[⬇️ دانلود مستقیم APK امضاشده (RS-Running-v2.0.1-release.apk)](https://github.com/rs-pouria/RS-Running/raw/main/releases/RS-Running-v2.0.1-release.apk)** · [چک‌سام SHA-256](releases/SHA256SUMS.txt) · [صفحه ریلیز](https://github.com/rs-pouria/RS-Running/releases/tag/v2.0.1)
+**[⬇️ دانلود مستقیم APK امضاشده (RS-Running-v2.1.0-release.apk)](https://github.com/rs-pouria/RS-Running/raw/main/releases/RS-Running-v2.1.0-release.apk)** · [چک‌سام SHA-256](releases/SHA256SUMS.txt) · [صفحه ریلیز](https://github.com/rs-pouria/RS-Running/releases/tag/v2.1.0)
 
 <br/>
 

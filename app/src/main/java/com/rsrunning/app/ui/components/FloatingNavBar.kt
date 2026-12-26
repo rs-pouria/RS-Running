@@ -35,7 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rsrunning.app.ui.theme.LocalRsPalette
-import com.rsrunning.app.ui.theme.liquidGlass
+import com.rsrunning.app.ui.theme.VazirmatnFamily
+import com.rsrunning.app.ui.theme.frostedGlassDock
 
 enum class NavTab(val route: String, val labelEn: String, val labelFa: String, val icon: ImageVector) {
     HOME("home", "Home", "خانه", Icons.Rounded.Home),
@@ -62,18 +63,20 @@ fun FloatingGlassNavBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.55f to p.bgBottom.copy(alpha = 0.58f),
+                    1f to p.bgBottom.copy(alpha = 0.88f)
+                )
+            )
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .liquidGlass(
-                    shape = RoundedCornerShape(36.dp),
-                    cornerRadius = 36.dp,
-                    tintAlphaBoost = 0.08f,
-                    elevation = 16.dp
-                )
+                .frostedGlassDock(shape = RoundedCornerShape(36.dp))
                 .padding(horizontal = 7.dp, vertical = 7.dp)
                 .animateContentSize(animationSpec = spring(stiffness = 380f, dampingRatio = 0.8f)),
             verticalAlignment = Alignment.CenterVertically,

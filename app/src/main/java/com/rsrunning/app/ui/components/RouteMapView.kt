@@ -165,8 +165,9 @@ fun RealInteractiveMap(
             mv.overlayManager.tilesOverlay.setColorFilter(
                 if (mapStyle == MapStyle.SLATE_DARK) createThemeMapFilter(glassTheme) else null
             )
+            mv.isTilesScaledToDpi = true
             mv.overlayManager.tilesOverlay.loadingBackgroundColor = p.mapBase.toArgb()
-            mv.overlayManager.tilesOverlay.loadingLineColor = p.mapRoad.toArgb()
+            mv.overlayManager.tilesOverlay.loadingLineColor = android.graphics.Color.TRANSPARENT
 
             mv.overlays.clear()
 
@@ -295,13 +296,6 @@ fun StylizedRoutePreview(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-
-            // Clean faint coordinate reticle
-            val grid = Color.White.copy(alpha = 0.06f)
-            for (i in 1..4) {
-                drawLine(grid, Offset(0f, h * i / 5f), Offset(w, h * i / 5f), strokeWidth = 1f)
-                drawLine(grid, Offset(w * i / 5f, 0f), Offset(w * i / 5f, h), strokeWidth = 1f)
-            }
 
             if (points.size < 2) return@Canvas
 

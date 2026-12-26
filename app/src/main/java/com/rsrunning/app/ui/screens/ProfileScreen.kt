@@ -103,7 +103,7 @@ fun ProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 112.dp, start = 20.dp, end = 20.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 136.dp, start = 20.dp, end = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Athlete Header Card

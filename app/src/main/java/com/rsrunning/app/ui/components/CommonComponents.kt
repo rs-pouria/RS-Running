@@ -185,7 +185,8 @@ fun WeeklySparkBarChart(
         verticalAlignment = Alignment.Bottom
     ) {
         dailyMeters.forEachIndexed { i, value ->
-            val ratio = (value / maxVal).toFloat().coerceIn(0.08f, 1f)
+            val hasData = value > 0.0
+            val ratio = if (hasData) (value / maxVal).toFloat().coerceIn(0.18f, 1f) else 0.16f
             val isToday = i == todayIndex
             val animHeight by animateFloatAsState(
                 targetValue = ratio,
@@ -198,41 +199,40 @@ fun WeeklySparkBarChart(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(58.dp)
-                        .width(16.dp),
+                        .height(52.dp)
+                        .width(12.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
                     // Track capsule
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.07f))
                     )
-                    // Active bar
+                    // Active bar or clean subtle indicator cap
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((58f * animHeight).dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(if (hasData) (52f * animHeight).dp else 9.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(
-                                if (isToday) {
-                                    Brush.verticalGradient(listOf(p.accentGold, Color.White))
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.30f))
-                                    )
+                                when {
+                                    isToday && hasData -> Brush.verticalGradient(listOf(p.accentGold, Color.White))
+                                    isToday -> Brush.verticalGradient(listOf(p.accentGold, p.accentGold.copy(alpha = 0.65f)))
+                                    hasData -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.35f)))
+                                    else -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.18f)))
                                 }
                             )
                     )
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(7.dp))
                 Text(
                     text = labels.getOrElse(i) { "" },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = if (isToday) p.textPrimary else p.textMuted,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                    fontSize = 10.sp
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 11.sp
                 )
             }
         }

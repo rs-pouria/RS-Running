@@ -16,8 +16,10 @@ object FormatUtils {
         return String.format(Locale.US, "%.${decimals}f", value)
     }
 
+    private fun ltr(text: String): String = "\u2066$text\u2069"
+
     fun formatDistanceWithUnit(meters: Double, unit: UnitSystem, decimals: Int = 2): String =
-        "${formatDistance(meters, unit, decimals)} ${unit.distanceUnit}"
+        ltr("${formatDistance(meters, unit, decimals)} ${unit.distanceUnit}")
 
     fun formatDuration(ms: Long): String {
         val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
@@ -43,15 +45,15 @@ object FormatUtils {
     }
 
     fun formatPaceWithUnit(secPerKm: Double, unit: UnitSystem): String =
-        "${formatPace(secPerKm, unit)}${unit.paceUnit}"
+        ltr("${formatPace(secPerKm, unit)}${unit.paceUnit}")
 
     fun formatElevation(meters: Double, unit: UnitSystem, withSign: Boolean = true): String {
         val value = (if (unit.isImperial) meters * FEET_PER_METER else meters).roundToInt()
         val prefix = if (withSign && value > 0) "+" else ""
-        return "$prefix$value${unit.elevUnit}"
+        return ltr("$prefix$value${unit.elevUnit}")
     }
 
-    fun formatCalories(kcal: Double): String = "${kcal.roundToInt()} kcal"
+    fun formatCalories(kcal: Double): String = ltr("${kcal.roundToInt()} kcal")
 
     fun relativeTime(timestampMs: Long, isFa: Boolean): String {
         val diff = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
