@@ -10,6 +10,11 @@
 [![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-14161A?style=flat-square)](#)
 [![Privacy: 100% Local](https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Zero%20Cloud-7AE5B5?style=flat-square)](#)
 [![Bilingual: EN / FA](https://img.shields.io/badge/Language-English%20%7C%20%D9%81%D8%A7%D8%B1%D8%B3%DB%8C-E8C468?style=flat-square)](#)
+[![Download APK](https://img.shields.io/badge/Download-v1.0.0%20Signed%20APK%20(1.6%20MB)-14161A?style=flat-square)](releases/RS-Running-v1.0.0-release.apk)
+
+<br/>
+
+**[⬇️ Download Signed Release APK (`RS-Running-v1.0.0-release.apk`)](https://github.com/rs-pouria/RS-Running/raw/main/releases/RS-Running-v1.0.0-release.apk)** · [Checksums (`SHA256SUMS.txt`)](releases/SHA256SUMS.txt)
 
 <br/>
 
