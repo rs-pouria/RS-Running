@@ -1,1 +1,1 @@
-d6840f3f9ab4c698b12d2af8b8d5120db15c2546fef1963617fb409545cb0f0a  RS-Running-v1.0.0-release.apk
+3c00bb1cc9c3c4753811766b4c8e607ca8d945e59d11746363e1aed7de94d829  RS-Running-v2.0.0-release.apk

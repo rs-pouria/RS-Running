@@ -2,10 +2,14 @@ package com.rsrunning.app
 
 import com.rsrunning.app.data.ActivityEntity
 import com.rsrunning.app.domain.ActivityType
+import com.rsrunning.app.domain.RouteLatLon
+import com.rsrunning.app.domain.UnitSystem
 import com.rsrunning.app.tracking.ElevationSmoother
 import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
+import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
+import com.rsrunning.app.util.L
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,9 +19,16 @@ class TrackingEngineTest {
 
     @Test
     fun haversineCalculatesKnownDistanceAccurately() {
-        // ~1 degree latitude is ~111.19 km
         val meters = KalmanLocationFilter.haversineMeters(35.0, 51.0, 36.0, 51.0)
         assertTrue("Expected ~111km, got $meters", meters in 110_800.0..111_600.0)
+    }
+
+    @Test
+    fun bearingPointsNorthCorrectly() {
+        val b = KalmanLocationFilter.bearingDegrees(35.0, 51.0, 36.0, 51.0)
+        assertTrue("Expected ~0 deg north, got $b", b < 1.0f || b > 359.0f)
+        val e = KalmanLocationFilter.bearingDegrees(35.0, 51.0, 35.0, 52.0)
+        assertTrue("Expected ~90 deg east, got $e", e in 88.0f..92.0f)
     }
 
     @Test
@@ -26,15 +37,12 @@ class TrackingEngineTest {
         val first = filter.process(35.7575, 51.4090, 5f, 0f, 1000L, 25f, 10.5)
         assertTrue(first.accepted)
 
-        // Poor indoor accuracy should be rejected
         val noisy = filter.process(35.7580, 51.4095, 65f, 1f, 2000L, 25f, 10.5)
         assertFalse(noisy.accepted)
 
-        // Teleport spike (1 km in 1 second while running) should be rejected
         val spike = filter.process(35.7675, 51.4090, 4f, 0f, 2500L, 25f, 10.5)
         assertFalse(spike.accepted)
 
-        // Normal realistic running movement (~3.5m in 1s) should be accepted
         val normal = filter.process(35.757535, 51.4090, 4f, 3.5f, 2000L, 25f, 10.5)
         assertTrue(normal.accepted)
         assertTrue(normal.distanceDeltaM > 1.0)
@@ -48,11 +56,20 @@ class TrackingEngineTest {
         smoother.update(99.7, 5.0)
         assertEquals(0.0, smoother.totalGainM, 0.01)
 
-        // Real climb of +15m
         smoother.update(110.0, 50.0)
         smoother.update(115.0, 50.0)
         smoother.update(116.0, 50.0)
         assertTrue("Expected real elevation gain, got ${smoother.totalGainM}", smoother.totalGainM >= 10.0)
+    }
+
+    @Test
+    fun emptyDashboardStatsHaveZeroFakeNumbers() {
+        val stats = MetricsCalculator.computeDashboardStats(emptyList(), 25f, 100f, 8000)
+        assertEquals(0.0, stats.weekDistanceMeters, 0.001)
+        assertEquals(0, stats.streakDays)
+        assertEquals(0, stats.totalActivities)
+        assertEquals(0, stats.progressPercent)
+        assertEquals(0, stats.todaySteps)
     }
 
     @Test
@@ -73,7 +90,31 @@ class TrackingEngineTest {
     }
 
     @Test
-    fun gpxExportContainsValidGpx11Structure() {
+    fun formatUtilsHandlesMetricImperialAndEdgeCases() {
+        assertEquals("--:--", FormatUtils.formatPace(0.0, UnitSystem.METRIC))
+        assertEquals("--:--", FormatUtils.formatPace(Double.NaN, UnitSystem.METRIC))
+        assertEquals("5:00", FormatUtils.formatPace(300.0, UnitSystem.METRIC))
+        assertEquals("1.00 km", FormatUtils.formatDistanceWithUnit(1000.0, UnitSystem.METRIC))
+        assertEquals("1.00 mi", FormatUtils.formatDistanceWithUnit(1609.344, UnitSystem.IMPERIAL))
+        assertEquals("10:05", FormatUtils.formatDuration(605_000L))
+        assertEquals("1:01:05", FormatUtils.formatDuration(3_665_000L))
+    }
+
+    @Test
+    fun routeEncodeDecodeRoundtripPreservesCoordinates() {
+        val sample = listOf(
+            RouteLatLon(35.7575, 51.4090, 1400.0, 300.0, 0L),
+            RouteLatLon(35.7585, 51.4105, 1412.5, 295.0, 30L)
+        )
+        val json = FormatUtils.encodeRoute(sample)
+        val decoded = FormatUtils.decodeRoute(json)
+        assertEquals(2, decoded.size)
+        assertEquals(35.7575, decoded[0].lat, 0.0001)
+        assertEquals(51.4105, decoded[1].lon, 0.0001)
+    }
+
+    @Test
+    fun gpxExportAndJsonBackupProduceValidOutput() {
         val activity = ActivityEntity(
             id = 42L,
             title = "Park <Tempo>",
@@ -97,5 +138,16 @@ class TrackingEngineTest {
         assertTrue(gpx.contains("""<gpx version="1.1""""))
         assertTrue(gpx.contains("Park &lt;Tempo&gt;"))
         assertTrue(gpx.contains("</gpx>"))
+
+        val json = GpxExporter.buildJsonBackup(listOf(activity))
+        assertTrue(json.contains("RS Running"))
+        assertTrue(json.contains("Park <Tempo>"))
+    }
+
+    @Test
+    fun bilingualLocalizationReturnsDistinctPersianAndEnglishStrings() {
+        assertTrue(L.noWorkoutsTitle(true) != L.noWorkoutsTitle(false))
+        assertTrue(L.openInGoogleMaps(true).contains("گوگل"))
+        assertTrue(L.openInGoogleMaps(false).contains("Google"))
     }
 }

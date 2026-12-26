@@ -30,6 +30,9 @@ interface ActivityDao {
     @Query("DELETE FROM activities WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("SELECT COUNT(*) FROM activities WHERE isSample = 1")
+    suspend fun countSamples(): Int
+
     @Query("DELETE FROM activities WHERE isSample = 1")
     suspend fun deleteSamples()
 

@@ -97,6 +97,7 @@ fun FloatingGlassNavBar(
                             color = p.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            fontFamily = com.rsrunning.app.ui.theme.VazirmatnFamily,
                             maxLines = 1
                         )
                         Spacer(Modifier.width(10.dp))

@@ -46,8 +46,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.sin
 
 class TrackingForegroundService : LifecycleService(), LocationListener, TextToSpeech.OnInitListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -61,7 +59,6 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var timerJob: Job? = null
-    private var simJob: Job? = null
     private var gnssCallback: GnssStatus.Callback? = null
 
     private var startEpochMs = 0L
@@ -83,7 +80,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private val splits = mutableListOf<LiveSplit>()
     private val routePoints = mutableListOf<RouteLatLon>()
     private var currentType = ActivityType.RUN
-    private var simulated = false
+    private var indoorMode = false
     private var autoPauseStreak = 0
 
     override fun onCreate() {
@@ -95,12 +92,28 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         sensorFusion = SensorFusionManager(
             context = this,
             onStepDelta = { delta, cadence ->
-                totalSteps += delta
-                if (cadence > 0) latestCadence = cadence
+                if (TrackingStateHolder.state.value.status == TrackingStatus.TRACKING) {
+                    totalSteps += delta
+                    if (cadence > 0) latestCadence = cadence
+                    // In real indoor treadmill mode (no GPS), derive distance from user's height-calibrated stride!
+                    if (indoorMode && delta > 0) {
+                        val heightM = prefs.current.heightCm.coerceIn(130, 220) / 100.0
+                        val strideFactor = if (currentType == ActivityType.RUN) 0.56 else 0.415
+                        val distDelta = delta * heightM * strideFactor
+                        totalDistanceM += distDelta
+                        lastMovementTimeMs = System.currentTimeMillis()
+                        totalCalories += MetricsCalculator.caloriesForDelta(
+                            type = currentType,
+                            weightKg = prefs.current.weightKg,
+                            distanceDeltaM = distDelta,
+                            elevationGainDeltaM = 0.0,
+                            durationDeltaSec = 0.5
+                        )
+                        checkAutoSplit()
+                    }
+                }
             },
-            onBaroAltitude = { alt ->
-                lastBaroAltM = alt
-            }
+            onBaroAltitude = { alt -> lastBaroAltM = alt }
         )
     }
 
@@ -120,8 +133,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         when (intent?.action) {
             ACTION_START -> {
                 val typeId = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: ActivityType.RUN.id
-                val sim = intent.getBooleanExtra(EXTRA_SIMULATED, prefs.current.demoModeEnabled)
-                startTracking(ActivityType.fromId(typeId), sim)
+                val indoor = intent.getBooleanExtra(EXTRA_INDOOR_MODE, prefs.current.indoorSensorMode)
+                startTracking(ActivityType.fromId(typeId), indoor)
             }
             ACTION_PAUSE -> pauseTracking(isAuto = false)
             ACTION_RESUME -> resumeTracking()
@@ -131,9 +144,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         return START_STICKY
     }
 
-    private fun startTracking(type: ActivityType, isSim: Boolean) {
+    private fun startTracking(type: ActivityType, isIndoor: Boolean) {
         currentType = type
-        simulated = isSim
+        indoorMode = isIndoor
         kalman.reset()
         elevation.reset()
         rollingSpeeds.clear()
@@ -156,11 +169,14 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         bestPaceSec = Double.MAX_VALUE
         autoPauseStreak = 0
 
+        // Seed map center immediately with real last-known OS location if available
+        val lastKnown = readLastKnownLocation()
         TrackingStateHolder.update {
             it.copy(
                 status = TrackingStatus.TRACKING,
                 activityType = currentType,
-                isSimulated = simulated,
+                isIndoorMode = indoorMode,
+                hasGpsFix = lastKnown != null,
                 startTimeMs = startEpochMs,
                 movingDurationMs = 0L,
                 elapsedDurationMs = 0L,
@@ -174,37 +190,49 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 elevationLossM = 0.0,
                 steps = 0,
                 cadenceSpm = 0,
+                currentLat = lastKnown?.latitude ?: it.currentLat,
+                currentLon = lastKnown?.longitude ?: it.currentLon,
                 routePoints = emptyList(),
                 splits = emptyList()
             )
         }
 
+        // Promote to foreground IMMEDIATELY to comply strictly with Android 12-15 FGS limits
         acquireWakeLock()
         promoteToForeground()
 
-        if (simulated) {
-            startDemoSimulation()
-        } else {
+        sensorFusion.start()
+        if (!indoorMode) {
             startLocationUpdates()
             startGnssMonitor()
-            sensorFusion.start()
         }
-
         startTicker()
-        speak(if (prefs.current.isFa) "تمرین شروع شد." else "${currentType.labelEn} started. Let's move!")
+        speak(if (prefs.current.isFa) "تمرین شروع شد. موفق باشید!" else "${currentType.labelEn} started. Let's go!")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readLastKnownLocation(): Location? {
+        return runCatching {
+            val providers = listOfNotNull(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LocationManager.FUSED_PROVIDER else null,
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER
+            )
+            providers.mapNotNull { p ->
+                runCatching { locationManager.getLastKnownLocation(p) }.getOrNull()
+            }.minByOrNull { it.accuracy }
+        }.getOrNull()
     }
 
     private fun promoteToForeground() {
         val notif = buildTrackingNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIF_ID_TRACKING,
-                notif,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-                } else 0
-            )
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !indoorMode) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else 0
+            ServiceCompat.startForeground(this, NOTIF_ID_TRACKING, notif, fgsType)
         } else {
             startForeground(NOTIF_ID_TRACKING, notif)
         }
@@ -281,7 +309,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 if (status == TrackingStatus.TRACKING) {
                     movingMs += dt
                     val secSinceMove = (now - lastMovementTimeMs) / 1000L
-                    if (!simulated && prefs.current.autoPauseEnabled && secSinceMove >= 8L && totalDistanceM > 25.0) {
+                    if (!indoorMode && prefs.current.autoPauseEnabled && secSinceMove >= 10L && totalDistanceM > 35.0) {
                         autoPauseStreak++
                         if (autoPauseStreak >= 2) {
                             pauseTracking(isAuto = true)
@@ -296,7 +324,14 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     override fun onLocationChanged(location: Location) {
         val status = TrackingStateHolder.state.value.status
-        if (status == TrackingStatus.PAUSED) return
+        if (status == TrackingStatus.PAUSED || indoorMode) return
+
+        // Always update visible GPS center on reasonable fix so real map centers on user quickly
+        if (location.accuracy <= 65f) {
+            TrackingStateHolder.update {
+                it.copy(hasGpsFix = true, currentLat = location.latitude, currentLon = location.longitude, gpsAccuracyM = location.accuracy)
+            }
+        }
 
         val profile = prefs.current.gpsProfile
         val fix = kalman.process(
@@ -309,16 +344,11 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             maxRealisticSpeedMps = currentType.maxRealisticSpeedMps
         )
 
-        if (!fix.accepted) {
-            TrackingStateHolder.update { it.copy(gpsAccuracyM = location.accuracy) }
-            return
-        }
+        if (!fix.accepted) return
 
-        // Auto-resume when moving again
         if (status == TrackingStatus.AUTO_PAUSED && fix.speedMps >= currentType.minMoveSpeedMps) {
             resumeTracking()
         }
-
         if (TrackingStateHolder.state.value.status != TrackingStatus.TRACKING) return
 
         processAcceptedSample(
@@ -466,45 +496,6 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         nm.notify(NOTIF_ID_SPLIT + (split.index % 5), notif)
     }
 
-    private fun startDemoSimulation() {
-        simJob?.cancel()
-        var step = 0
-        val centerLat = 35.7575
-        val centerLon = 51.4090
-        simJob = serviceScope.launch {
-            while (isActive) {
-                delay(1000L)
-                if (TrackingStateHolder.state.value.status != TrackingStatus.TRACKING) continue
-                step++
-                val t = step * 0.042
-                val lat = centerLat + sin(t) * 0.011 + sin(t * 2.5) * 0.0022
-                val lon = centerLon + cos(t) * 0.010 + cos(t * 3.0) * 0.0018
-                val speed = when (currentType) {
-                    ActivityType.WALK -> 1.55 + sin(t * 2.0) * 0.15
-                    ActivityType.CYCLE -> 7.8 + sin(t * 2.0) * 1.1
-                    ActivityType.HIKE -> 1.35 + sin(t * 2.0) * 0.2
-                    else -> 3.35 + sin(t * 2.2) * 0.35
-                }
-                val alt = 1390.0 + sin(t * 1.6) * 28.0
-                totalSteps += if (currentType == ActivityType.CYCLE) 0 else 3
-                latestCadence = if (currentType == ActivityType.CYCLE) 88 else 172 + ((step % 5) - 2)
-                TrackingStateHolder.update {
-                    it.copy(satellitesUsed = 14, satellitesVisible = 18, gpsAccuracyM = 3.2f)
-                }
-                processAcceptedSample(
-                    lat = lat,
-                    lon = lon,
-                    altM = alt,
-                    accuracyM = 3.2f,
-                    speedMps = speed,
-                    distanceDeltaM = speed,
-                    bearing = (Math.toDegrees(t) % 360.0).toFloat(),
-                    timestampMs = System.currentTimeMillis()
-                )
-            }
-        }
-    }
-
     private fun pauseTracking(isAuto: Boolean) {
         TrackingStateHolder.update {
             it.copy(status = if (isAuto) TrackingStatus.AUTO_PAUSED else TrackingStatus.PAUSED, currentSpeedMps = 0.0)
@@ -527,7 +518,6 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     private fun stopTrackingService() {
         timerJob?.cancel()
-        simJob?.cancel()
         sensorFusion.stop()
         runCatching { locationManager.removeUpdates(this) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -648,14 +638,12 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private fun acquireWakeLock() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rsrunning:tracking").apply {
-            acquire(6 * 60 * 60 * 1000L) // safety cap 6h
+            acquire(6 * 60 * 60 * 1000L)
         }
     }
 
     private fun releaseWakeLock() {
-        wakeLock?.let {
-            if (it.isHeld) it.release()
-        }
+        wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
     }
 
@@ -666,7 +654,6 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     override fun onDestroy() {
         timerJob?.cancel()
-        simJob?.cancel()
         sensorFusion.stop()
         tts?.shutdown()
         releaseWakeLock()
@@ -686,16 +673,16 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         const val ACTION_LAP = "com.rsrunning.app.ACTION_LAP"
         const val ACTION_STOP = "com.rsrunning.app.ACTION_STOP"
         const val EXTRA_ACTIVITY_TYPE = "extra_activity_type"
-        const val EXTRA_SIMULATED = "extra_simulated"
+        const val EXTRA_INDOOR_MODE = "extra_indoor_mode"
 
         private const val NOTIF_ID_TRACKING = 2001
         private const val NOTIF_ID_SPLIT = 2100
 
-        fun start(context: Context, type: ActivityType, simulated: Boolean) {
+        fun start(context: Context, type: ActivityType, indoorMode: Boolean) {
             val intent = Intent(context, TrackingForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ACTIVITY_TYPE, type.id)
-                putExtra(EXTRA_SIMULATED, simulated)
+                putExtra(EXTRA_INDOOR_MODE, indoorMode)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

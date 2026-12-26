@@ -22,9 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DirectionsBike
-import androidx.compose.material.icons.rounded.DirectionsRun
-import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.Icon
@@ -53,11 +53,11 @@ import com.rsrunning.app.ui.theme.LocalRsPalette
 import com.rsrunning.app.ui.theme.liquidGlass
 
 fun activityIcon(type: ActivityType): ImageVector = when (type) {
-    ActivityType.RUN -> Icons.Rounded.DirectionsRun
-    ActivityType.WALK -> Icons.Rounded.DirectionsWalk
+    ActivityType.RUN -> Icons.AutoMirrored.Rounded.DirectionsRun
+    ActivityType.WALK -> Icons.AutoMirrored.Rounded.DirectionsWalk
     ActivityType.TRAIL -> Icons.Rounded.Terrain
     ActivityType.HIKE -> Icons.Rounded.Landscape
-    ActivityType.CYCLE -> Icons.Rounded.DirectionsBike
+    ActivityType.CYCLE -> Icons.AutoMirrored.Rounded.DirectionsBike
 }
 
 @Composable

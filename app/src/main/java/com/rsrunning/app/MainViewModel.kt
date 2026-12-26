@@ -6,8 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.rsrunning.app.data.ActivityEntity
 import com.rsrunning.app.data.AppNotificationEntity
 import com.rsrunning.app.data.GearEntity
+import com.rsrunning.app.data.LegacyCleanup
 import com.rsrunning.app.data.PersonalRecordEntity
-import com.rsrunning.app.data.SampleDataSeeder
 import com.rsrunning.app.data.SplitEntity
 import com.rsrunning.app.data.TrackPointEntity
 import com.rsrunning.app.data.UserSettings
@@ -21,6 +21,7 @@ import com.rsrunning.app.tracking.MetricsCalculator
 import com.rsrunning.app.tracking.TrackingStateHolder
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
+import com.rsrunning.app.util.SummaryCardGenerator
 import com.rsrunning.app.widget.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -76,7 +77,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            SampleDataSeeder.seedIfEmpty(db, prefs)
+            LegacyCleanup.purgeLegacySamplesIfNeeded(db, prefs)
         }
     }
 
@@ -91,14 +92,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         WidgetRenderer.updateAllWidgets(app)
     }
 
-    fun startWorkout(type: ActivityType, simulated: Boolean = prefs.current.demoModeEnabled) {
-        TrackingForegroundService.start(app, type, simulated)
+    fun startWorkout(type: ActivityType, indoorMode: Boolean = prefs.current.indoorSensorMode) {
+        TrackingForegroundService.start(app, type, indoorMode)
     }
 
     fun pauseWorkout() = TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_PAUSE)
     fun resumeWorkout() = TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_RESUME)
     fun triggerLap() = TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_LAP)
     fun selectActivityType(type: ActivityType) = TrackingStateHolder.setActivityType(type)
+
+    fun saveManualWorkout(
+        title: String,
+        type: ActivityType,
+        distanceKm: Double,
+        durationMinutes: Int,
+        notes: String,
+        onSaved: (Long) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val distM = (distanceKm * 1000.0).coerceAtLeast(10.0)
+            val durMs = (durationMinutes.coerceAtLeast(1) * 60_000L)
+            val avgPace = MetricsCalculator.paceSecPerKm(distM, durMs)
+            val calories = MetricsCalculator.caloriesForDelta(
+                type = type,
+                weightKg = prefs.current.weightKg,
+                distanceDeltaM = distM,
+                elevationGainDeltaM = 0.0,
+                durationDeltaSec = durMs / 1000.0
+            )
+            val now = System.currentTimeMillis()
+            val id = db.activityDao().insert(
+                ActivityEntity(
+                    title = title.ifBlank { type.label(prefs.current.isFa) },
+                    notes = notes,
+                    type = type.id,
+                    startTimeMs = now - durMs,
+                    endTimeMs = now,
+                    movingDurationMs = durMs,
+                    elapsedDurationMs = durMs,
+                    distanceMeters = distM,
+                    avgPaceSecPerKm = avgPace,
+                    bestPaceSecPerKm = avgPace,
+                    avgSpeedMps = distM / (durMs / 1000.0),
+                    caloriesKcal = calories,
+                    elevationGainM = 0.0,
+                    elevationLossM = 0.0,
+                    steps = if (type == ActivityType.CYCLE) 0 else (distM / 0.78).toInt(),
+                    avgCadenceSpm = 0,
+                    strideLengthM = 0.0,
+                    weatherTempC = 0,
+                    effortRating = 3,
+                    isSample = false,
+                    routeJson = "[]"
+                )
+            )
+            launch(Dispatchers.Main) { onSaved(id) }
+        }
+    }
 
     fun finishAndSaveWorkout(
         title: String,
@@ -131,7 +181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val activityId = db.activityDao().insert(
                 ActivityEntity(
-                    title = title.ifBlank { "${st.activityType.labelEn} Session" },
+                    title = title.ifBlank { "${st.activityType.label(prefs.current.isFa)}" },
                     notes = notes,
                     type = st.activityType.id,
                     startTimeMs = st.startTimeMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
@@ -148,10 +198,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     steps = st.steps,
                     avgCadenceSpm = st.cadenceSpm,
                     strideLengthM = st.strideLengthM,
-                    weatherTempC = st.weatherTempC,
+                    weatherTempC = st.weatherTempC ?: 0,
                     shoeId = shoeId,
                     effortRating = effortRating,
                     isPersonalRecord = isPr,
+                    isSample = false,
                     routeJson = FormatUtils.encodeRoute(st.routePoints)
                 )
             )
@@ -230,7 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateActivityMeta(activity: ActivityEntity, title: String, notes: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            db.activityDao().update(activity.copy(title = title, notes = notes))
+            db.activityDao().update(activity.copy(title = title.ifBlank { activity.title }, notes = notes))
         }
     }
 
@@ -240,9 +291,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearSampleData() {
+    fun resetAllData() {
         viewModelScope.launch(Dispatchers.IO) {
-            db.activityDao().deleteSamples()
+            db.activityDao().getAll().forEach { db.activityDao().deleteById(it.id) }
+            db.personalRecordDao().clearAll()
+            db.notificationDao().clearAll()
+            db.gearDao().getAll().forEach { db.gearDao().deleteById(it.id) }
         }
     }
 
@@ -284,6 +338,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 GpxExporter.shareGpx(app, activity, pts)
             }
         }
+    }
+
+    fun shareSummaryCard(activity: ActivityEntity) {
+        SummaryCardGenerator.shareSummaryCard(
+            context = app,
+            activity = activity,
+            userName = prefs.current.displayName(),
+            unit = prefs.current.unitSystem,
+            isFa = prefs.current.isFa
+        )
     }
 
     fun exportAllJson() {

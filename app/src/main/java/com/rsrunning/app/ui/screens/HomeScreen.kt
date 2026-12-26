@@ -22,20 +22,31 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +60,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,10 +74,12 @@ import com.rsrunning.app.ui.components.GlassIconButton
 import com.rsrunning.app.ui.components.LiquidProgressRing
 import com.rsrunning.app.ui.components.WeeklySparkBarChart
 import com.rsrunning.app.ui.components.activityIcon
-import com.rsrunning.app.ui.theme.HeadlineItalicStyle
 import com.rsrunning.app.ui.theme.LocalRsPalette
+import com.rsrunning.app.ui.theme.VazirmatnFamily
+import com.rsrunning.app.ui.theme.headlineAccentStyle
 import com.rsrunning.app.ui.theme.liquidGlass
 import com.rsrunning.app.util.FormatUtils
+import com.rsrunning.app.util.L
 import java.util.Calendar
 
 @Composable
@@ -75,6 +90,7 @@ fun HomeScreen(
     notifications: List<AppNotificationEntity>,
     unreadCount: Int,
     onStartQuickTrack: () -> Unit,
+    onSaveManualWorkout: (title: String, type: ActivityType, distKm: Double, mins: Int, notes: String) -> Unit,
     onOpenActivityFeed: () -> Unit,
     onOpenActivityDetail: (Long) -> Unit,
     onOpenProfile: () -> Unit,
@@ -83,8 +99,11 @@ fun HomeScreen(
     val p = LocalRsPalette.current
     val isFa = settings.isFa
     val unit = settings.unitSystem
+    val displayName = settings.displayName()
     var searchQuery by remember { mutableStateOf("") }
     var showNotifications by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showManualDialog by remember { mutableStateOf(false) }
 
     val filtered = remember(activities, searchQuery) {
         if (searchQuery.isBlank()) activities.take(6)
@@ -114,7 +133,6 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Monochrome glass avatar circle
                 Box(
                     modifier = Modifier
                         .size(46.dp)
@@ -123,7 +141,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = settings.userName.take(2).uppercase(),
+                        text = displayName.take(2).uppercase(),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = p.textPrimary
                     )
@@ -131,22 +149,17 @@ fun HomeScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isFa) "سلام، ${settings.userName}" else "Hello, ${settings.userName}",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                        text = L.greeting(displayName, isFa),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = p.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = null,
-                            tint = p.accentGold,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        Icon(Icons.Rounded.Bolt, null, tint = p.accentGold, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (isFa) "پیشرفت: ${stats.progressPercent}%" else "Progress: ${stats.progressPercent}%",
+                            text = L.progressPct(stats.progressPercent, isFa),
                             style = MaterialTheme.typography.bodyMedium,
                             color = p.textSecondary
                         )
@@ -154,7 +167,7 @@ fun HomeScreen(
                 }
                 GlassIconButton(
                     icon = Icons.Rounded.NotificationsNone,
-                    contentDescription = "Notifications",
+                    contentDescription = L.notifications(isFa),
                     badgeDot = unreadCount > 0,
                     onClick = {
                         showNotifications = true
@@ -164,7 +177,7 @@ fun HomeScreen(
             }
         }
 
-        // Editorial Headline + Obsidian '+' FAB
+        // Editorial Headline + '+' Menu (Start Live GPS or Manual Entry)
         item {
             Row(
                 modifier = Modifier
@@ -175,74 +188,95 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isFa) "آماده‌ای" else "Preparing",
+                        text = L.heroLine1(isFa),
                         style = MaterialTheme.typography.headlineLarge,
                         color = p.textPrimary
                     )
                     Text(
-                        text = if (isFa) "برای حرکت بزرگ؟" else "for the big move.",
-                        style = HeadlineItalicStyle,
+                        text = L.heroLine2(isFa),
+                        style = headlineAccentStyle(isFa),
                         color = p.textPrimary
                     )
                 }
-                GlassIconButton(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = "Start Workout",
-                    size = 54.dp,
-                    isObsidian = true,
-                    onClick = onStartQuickTrack
-                )
-            }
-        }
-
-        // Frosted Glass Search Bar
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, elevation = 4.dp)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = p.textSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = if (isFa) "جستجوی تمرین‌ها..." else "Search",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = p.textSecondary.copy(alpha = 0.72f)
+                Box {
+                    GlassIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = L.startFirstWorkout(isFa),
+                        size = 54.dp,
+                        isObsidian = true,
+                        onClick = { showAddMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showAddMenu,
+                        onDismissRequest = { showAddMenu = false },
+                        containerColor = p.bgBottom
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(L.startFirstWorkout(isFa), color = p.textPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, tint = p.accentGold) },
+                            onClick = {
+                                showAddMenu = false
+                                onStartQuickTrack()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(L.addManualWorkout(isFa), color = p.textPrimary) },
+                            leadingIcon = { Icon(Icons.Rounded.EditNote, null, tint = p.textSecondary) },
+                            onClick = {
+                                showAddMenu = false
+                                showManualDialog = true
+                            }
                         )
                     }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp),
-                        cursorBrush = SolidColor(p.textPrimary),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear",
-                        tint = p.textSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { searchQuery = "" }
-                    )
                 }
             }
         }
 
-        // Goal Crusher Section Header
+        // Frosted Glass Search Bar (only shown when user has workouts)
+        if (activities.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, elevation = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, tint = p.textSecondary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = L.searchHint(isFa),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = p.textSecondary.copy(alpha = 0.72f)
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = p.textPrimary, fontSize = 14.sp, fontFamily = VazirmatnFamily),
+                            cursorBrush = SolidColor(p.accentGold),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = p.textSecondary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { searchQuery = "" }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Goal Crusher Header
         item {
             Row(
                 modifier = Modifier
@@ -251,13 +285,9 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(L.goalCrusher(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                 Text(
-                    text = if (isFa) "رکوردشکن اهداف" else "Goal Crusher",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
-                Text(
-                    text = if (isFa) "مشاهده همه" else "View all",
+                    L.viewAll(isFa),
                     style = MaterialTheme.typography.bodyMedium,
                     color = p.textSecondary,
                     modifier = Modifier.clickable { onOpenProfile() }
@@ -265,7 +295,7 @@ fun HomeScreen(
             }
         }
 
-        // Horizontal Goal Crusher Glass Cards
+        // Horizontal Goal Glass Cards (100% real data!)
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -274,21 +304,21 @@ fun HomeScreen(
                 item {
                     val progress = (stats.weekDistanceMeters / stats.weekGoalMeters).toFloat().coerceIn(0f, 1f)
                     GoalGlassCard(
-                        label = if (isFa) "این هفته" else "This Week",
+                        label = L.thisWeek(isFa),
                         value = FormatUtils.formatDistanceWithUnit(stats.weekDistanceMeters, unit, 1),
                         pill = "${stats.progressPercent}%",
                         progress = progress,
                         ringColor = p.obsidian,
-                        icon = Icons.Rounded.DirectionsWalk,
+                        icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
                         onClick = onOpenProfile
                     )
                 }
                 item {
                     val streakProg = (stats.streakDays / 7f).coerceIn(0f, 1f)
                     GoalGlassCard(
-                        label = if (isFa) "استریک" else "Streak",
-                        value = if (isFa) "${stats.streakDays} روز" else "${stats.streakDays} Days",
-                        pill = if (stats.streakDays > 0) (if (isFa) "ادامه بده!" else "Keep it up!") else (if (isFa) "شروع کن" else "Start now"),
+                        label = L.streak(isFa),
+                        value = L.days(stats.streakDays, isFa),
+                        pill = if (stats.streakDays > 0) L.keepItUp(isFa) else L.startNow(isFa),
                         progress = streakProg,
                         ringColor = p.accentGold,
                         icon = Icons.Rounded.LocalFireDepartment,
@@ -298,21 +328,21 @@ fun HomeScreen(
                 item {
                     val mProg = (stats.monthDistanceMeters / stats.monthGoalMeters).toFloat().coerceIn(0f, 1f)
                     GoalGlassCard(
-                        label = if (isFa) "ماه جاری" else "This Month",
+                        label = L.thisMonth(isFa),
                         value = FormatUtils.formatDistanceWithUnit(stats.monthDistanceMeters, unit, 1),
                         pill = "${(mProg * 100).toInt()}%",
                         progress = mProg,
                         ringColor = p.accentEmerald,
-                        icon = Icons.Rounded.TrendingUp,
+                        icon = Icons.AutoMirrored.Rounded.TrendingUp,
                         onClick = onOpenProfile
                     )
                 }
                 item {
                     val stepProg = (stats.todaySteps.toFloat() / stats.dailyStepsGoal).coerceIn(0f, 1f)
                     GoalGlassCard(
-                        label = if (isFa) "قدم امروز" else "Today Steps",
+                        label = L.todaySteps(isFa),
                         value = "${stats.todaySteps}",
-                        pill = "${stats.weekRunsCount} runs",
+                        pill = L.runs(stats.weekRunsCount, isFa),
                         progress = stepProg,
                         ringColor = p.textPrimary,
                         icon = Icons.Rounded.EmojiEvents,
@@ -322,7 +352,7 @@ fun HomeScreen(
             }
         }
 
-        // Weekly Activity Sparkline Chart
+        // Weekly Activity Bar Chart
         item {
             Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                 WeeklySparkBarChart(
@@ -333,7 +363,7 @@ fun HomeScreen(
             }
         }
 
-        // Recent Activities Section Header
+        // Recent Activities Header
         item {
             Row(
                 modifier = Modifier
@@ -342,76 +372,122 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isFa) "فعالیت‌های اخیر" else "Recent Activities",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
-                Text(
-                    text = if (isFa) "مشاهده همه" else "View all",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = p.textSecondary,
-                    modifier = Modifier.clickable { onOpenActivityFeed() }
-                )
+                Text(L.recentActivities(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+                if (activities.isNotEmpty()) {
+                    Text(
+                        L.viewAll(isFa),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textSecondary,
+                        modifier = Modifier.clickable { onOpenActivityFeed() }
+                    )
+                }
             }
         }
 
-        // Recent Activity Glass Row Cards
-        items(filtered, key = { it.id }) { act ->
-            val type = ActivityType.fromId(act.type)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .liquidGlass(shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp, elevation = 6.dp)
-                    .clickable { onOpenActivityDetail(act.id) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+        if (activities.isEmpty()) {
+            // Crisp real empty state (ZERO fake data!)
+            item {
+                Column(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = activityIcon(type),
-                        contentDescription = type.label(isFa),
-                        tint = p.textPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(p.obsidian)
+                            .border(1.dp, p.accentGold.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = p.accentGold, modifier = Modifier.size(28.dp))
+                    }
                     Text(
-                        text = act.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = L.noWorkoutsTitle(isFa),
+                        style = MaterialTheme.typography.titleLarge,
                         color = p.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center
                     )
                     Text(
-                        text = FormatUtils.relativeTime(act.startTimeMs, isFa),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = p.textMuted
+                        text = L.noWorkoutsBody(isFa),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = p.textSecondary,
+                        textAlign = TextAlign.Center
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onStartQuickTrack,
+                            colors = ButtonDefaults.buttonColors(containerColor = p.obsidian, contentColor = p.textPrimary),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.weight(1.2f)
+                        ) {
+                            Text(L.startFirstWorkout(isFa), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = { showManualDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.textPrimary),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.weight(0.9f)
+                        ) {
+                            Text(L.addManualWorkout(isFa), maxLines = 1)
+                        }
+                    }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = FormatUtils.formatDistanceWithUnit(act.distanceMeters, unit, 1),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = p.textPrimary
-                    )
-                    Text(
-                        text = FormatUtils.formatDuration(act.movingDurationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = p.textMuted
-                    )
+            }
+        } else {
+            items(filtered, key = { it.id }) { act ->
+                val type = ActivityType.fromId(act.type)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .liquidGlass(shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp, elevation = 6.dp)
+                        .clickable { onOpenActivityDetail(act.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(activityIcon(type), type.label(isFa), tint = p.textPrimary, modifier = Modifier.size(21.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(act.title, style = MaterialTheme.typography.titleMedium, color = p.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(FormatUtils.relativeTime(act.startTimeMs, isFa), style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(FormatUtils.formatDistanceWithUnit(act.distanceMeters, unit, 1), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = p.textPrimary)
+                        Text(FormatUtils.formatDuration(act.movingDurationMs), style = MaterialTheme.typography.labelMedium, color = p.textMuted)
+                    }
                 }
             }
         }
+    }
+
+    if (showManualDialog) {
+        ManualWorkoutDialog(
+            isFa = isFa,
+            onDismiss = { showManualDialog = false },
+            onSave = { title, type, distKm, mins, notes ->
+                showManualDialog = false
+                onSaveManualWorkout(title, type, distKm, mins, notes)
+            }
+        )
     }
 
     if (showNotifications) {
@@ -427,18 +503,9 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (isFa) "اعلان‌ها و رکوردها" else "Notifications & Milestones",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
+                Text(L.notifications(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                 if (notifications.isEmpty()) {
-                    Text(
-                        text = if (isFa) "اعلان جدیدی وجود ندارد." else "You're all caught up.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = p.textMuted,
-                        modifier = Modifier.padding(vertical = 24.dp)
-                    )
+                    Text(L.noNotifications(isFa), style = MaterialTheme.typography.bodyMedium, color = p.textMuted, modifier = Modifier.padding(vertical = 24.dp))
                 } else {
                     notifications.take(10).forEach { n ->
                         Column(
@@ -447,27 +514,12 @@ fun HomeScreen(
                                 .liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevation = 2.dp)
                                 .padding(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (isFa) n.titleFa else n.titleEn,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (n.type == "PR") p.accentGold else p.textPrimary
-                                )
-                                Text(
-                                    text = FormatUtils.relativeTime(n.timestampMs, isFa),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = p.textMuted
-                                )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(if (isFa) n.titleFa else n.titleEn, style = MaterialTheme.typography.titleMedium, color = if (n.type == "PR") p.accentGold else p.textPrimary)
+                                Text(FormatUtils.relativeTime(n.timestampMs, isFa), style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = if (isFa) n.bodyFa else n.bodyEn,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = p.textSecondary
-                            )
+                            Text(if (isFa) n.bodyFa else n.bodyEn, style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)
                         }
                     }
                 }
@@ -490,26 +542,17 @@ private fun GoalGlassCard(
     val p = LocalRsPalette.current
     Column(
         modifier = Modifier
-            .width(152.dp)
-            .height(142.dp)
+            .width(154.dp)
+            .height(144.dp)
             .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp, elevation = 8.dp)
             .clickable { onClick() }
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = p.textSecondary
-            )
+            Text(label, style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold),
-                color = p.textPrimary,
-                maxLines = 1
-            )
+            Text(value, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = p.textPrimary, maxLines = 1)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -523,26 +566,97 @@ private fun GoalGlassCard(
                     .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text(
-                    text = pill,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = p.textPrimary,
-                    maxLines = 1
-                )
+                Text(pill, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), color = p.textPrimary, maxLines = 1)
             }
-            LiquidProgressRing(
-                progress = progress,
-                size = 50.dp,
-                strokeWidth = 3.5.dp,
-                activeColor = ringColor
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = p.textPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
+            LiquidProgressRing(progress = progress, size = 50.dp, strokeWidth = 3.5.dp, activeColor = ringColor) {
+                Icon(icon, label, tint = p.textPrimary, modifier = Modifier.size(18.dp))
             }
         }
     }
+}
+
+@Composable
+fun ManualWorkoutDialog(
+    isFa: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (title: String, type: ActivityType, distKm: Double, mins: Int, notes: String) -> Unit
+) {
+    val p = LocalRsPalette.current
+    var selectedType by remember { mutableStateOf(ActivityType.RUN) }
+    var title by remember { mutableStateOf("") }
+    var distText by remember { mutableStateOf("") }
+    var minsText by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val fc = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = p.textPrimary,
+        unfocusedTextColor = p.textPrimary,
+        focusedLabelColor = p.accentGold,
+        unfocusedLabelColor = p.textSecondary,
+        focusedBorderColor = p.accentGold,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.bgBottom,
+        title = { Text(L.addManualWorkout(isFa), color = p.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ActivityType.entries) { t ->
+                        val active = t == selectedType
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) p.obsidian else Color.White.copy(alpha = 0.10f))
+                                .border(1.dp, if (active) p.accentGold else Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                                .clickable { selectedType = t }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(t.label(isFa), color = p.textPrimary, fontSize = 11.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isFa) "عنوان" else "Title") }, singleLine = true, colors = fc)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = distText,
+                        onValueChange = { distText = it.replace(',', '.').filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text(if (isFa) "کیلومتر" else "km") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = fc,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = minsText,
+                        onValueChange = { minsText = it.filter(Char::isDigit).take(4) },
+                        label = { Text(if (isFa) "دقیقه" else "Minutes") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fc,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(if (isFa) "یادداشت (اختیاری)" else "Notes (optional)") }, colors = fc)
+                errorMsg?.let { Text(it, color = p.accentCoral, style = MaterialTheme.typography.labelMedium) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val d = distText.toDoubleOrNull() ?: 0.0
+                val m = minsText.toIntOrNull() ?: 0
+                if (d <= 0.0 || m <= 0) {
+                    errorMsg = if (isFa) "لطفاً مسافت و زمان معتبر وارد کنید." else "Enter valid distance and minutes."
+                } else {
+                    onSave(title, selectedType, d, m, notes)
+                }
+            }) { Text(L.save(isFa), color = p.accentGold, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(L.cancel(isFa), color = p.textMuted) }
+        }
+    )
 }

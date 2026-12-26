@@ -21,13 +21,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -49,9 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rsrunning.app.data.GearEntity
+import com.rsrunning.app.data.MapStyle
 import com.rsrunning.app.data.PersonalRecordEntity
 import com.rsrunning.app.data.UserSettings
 import com.rsrunning.app.domain.Achievement
@@ -65,6 +69,7 @@ import com.rsrunning.app.ui.components.GlassMetricPill
 import com.rsrunning.app.ui.theme.LocalRsPalette
 import com.rsrunning.app.ui.theme.liquidGlass
 import com.rsrunning.app.util.FormatUtils
+import com.rsrunning.app.util.L
 
 @Composable
 fun ProfileScreen(
@@ -77,29 +82,34 @@ fun ProfileScreen(
     onAddGear: (name: String, brand: String, maxKm: Double) -> Unit,
     onDeleteGear: (Long) -> Unit,
     onExportJson: () -> Unit,
-    onClearSamples: () -> Unit
+    onResetAllData: () -> Unit
 ) {
     val p = LocalRsPalette.current
     val isFa = settings.isFa
     val unit = settings.unitSystem
 
     var showGearDialog by remember { mutableStateOf(false) }
-    var showNameDialog by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = p.textPrimary,
+        unfocusedTextColor = p.textPrimary,
+        focusedLabelColor = p.accentGold,
+        unfocusedLabelColor = p.textSecondary,
+        focusedBorderColor = p.accentGold,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+    )
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(top = 14.dp, bottom = 112.dp, start = 20.dp, end = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Athlete Header Card
         item {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, elevation = 12.dp)
-                    .padding(18.dp),
+                modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(28.dp), cornerRadius = 28.dp, elevation = 12.dp).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,152 +119,70 @@ fun ProfileScreen(
                             .clip(CircleShape)
                             .background(p.obsidian)
                             .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                            .clickable { showNameDialog = true },
+                            .clickable { showProfileDialog = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = settings.userName.take(2).uppercase(),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = p.textPrimary
-                        )
+                        Text(settings.displayName().take(2).uppercase(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = p.textPrimary)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = settings.userName,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = p.textPrimary
-                        )
+                        Text(settings.displayName(), style = MaterialTheme.typography.headlineMedium, color = p.textPrimary)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Lock, null, tint = p.accentEmerald, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = if (isFa) "۱۰۰٪ لوکال • بدون کلود" else "100% Local • Zero Cloud",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = p.accentEmerald
-                            )
+                            Text(L.localPrivacyBadge(isFa), style = MaterialTheme.typography.labelMedium, color = p.accentEmerald)
                         }
                     }
-                    GlassIconButton(Icons.Rounded.Settings, "Edit Profile", { showNameDialog = true }, size = 40.dp)
+                    GlassIconButton(Icons.Rounded.Settings, L.settings(isFa), { showProfileDialog = true }, size = 40.dp)
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassMetricPill(
-                        value = FormatUtils.formatDistanceWithUnit(stats.totalDistanceMeters, unit, 1),
-                        label = if (isFa) "مجموع" else "Lifetime",
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassMetricPill(
-                        value = "${stats.totalActivities}",
-                        label = if (isFa) "تمرین" else "Workouts",
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassMetricPill(
-                        value = "${stats.longestStreakDays}d",
-                        label = if (isFa) "بهترین استریک" else "Best Streak",
-                        modifier = Modifier.weight(1f)
-                    )
+                    GlassMetricPill(FormatUtils.formatDistanceWithUnit(stats.totalDistanceMeters, unit, 1), if (isFa) "مجموع" else "Lifetime", Modifier.weight(1f))
+                    GlassMetricPill("${stats.totalActivities}", if (isFa) "تمرین" else "Workouts", Modifier.weight(1f))
+                    GlassMetricPill("${stats.longestStreakDays}d", if (isFa) "بهترین استریک" else "Best Streak", Modifier.weight(1f))
                 }
             }
         }
 
-        // Personal Records Trophy Grid
+        // Personal Records
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isFa) "رکوردهای شخصی" else "Personal Records",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
+                Text(L.personalRecords(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                 val prMap = prs.associateBy { it.category }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrGlassTile(
-                        title = "1K",
-                        value = prMap["FASTEST_1K"]?.let { FormatUtils.formatPaceWithUnit(it.value, unit) } ?: "--:--",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrGlassTile(
-                        title = "5K",
-                        value = prMap["FASTEST_5K"]?.let { FormatUtils.formatDuration((it.value * 1000).toLong()) } ?: "--:--",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrGlassTile(
-                        title = "10K",
-                        value = prMap["FASTEST_10K"]?.let { FormatUtils.formatDuration((it.value * 1000).toLong()) } ?: "--:--",
-                        modifier = Modifier.weight(1f)
-                    )
+                    PrGlassTile("1K", prMap["FASTEST_1K"]?.let { FormatUtils.formatPaceWithUnit(it.value, unit) } ?: "--:--", Modifier.weight(1f))
+                    PrGlassTile("5K", prMap["FASTEST_5K"]?.let { FormatUtils.formatDuration((it.value * 1000).toLong()) } ?: "--:--", Modifier.weight(1f))
+                    PrGlassTile("10K", prMap["FASTEST_10K"]?.let { FormatUtils.formatDuration((it.value * 1000).toLong()) } ?: "--:--", Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrGlassTile(
-                        title = if (isFa) "طولانی‌ترین" else "Longest",
-                        value = prMap["LONGEST_RUN"]?.let { FormatUtils.formatDistanceWithUnit(it.value, unit, 1) } ?: "--",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PrGlassTile(
-                        title = if (isFa) "بیشترین صعود" else "Max Climb",
-                        value = prMap["MOST_ELEVATION"]?.let { FormatUtils.formatElevation(it.value, unit) } ?: "--",
-                        modifier = Modifier.weight(1f)
-                    )
+                    PrGlassTile(if (isFa) "طولانی‌ترین" else "Longest", prMap["LONGEST_RUN"]?.let { FormatUtils.formatDistanceWithUnit(it.value, unit, 1) } ?: "--", Modifier.weight(1f))
+                    PrGlassTile(if (isFa) "بیشترین صعود" else "Max Climb", prMap["MOST_ELEVATION"]?.let { FormatUtils.formatElevation(it.value, unit) } ?: "--", Modifier.weight(1f))
                 }
             }
         }
 
-        // Achievements Badges Horizontal Shelf
+        // Achievements
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isFa) "نشان‌ها و دستاوردها" else "Achievements",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
+                Text(L.achievements(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(achievements, key = { it.id }) { a ->
                         Column(
                             modifier = Modifier
-                                .width(142.dp)
-                                .liquidGlass(
-                                    shape = RoundedCornerShape(22.dp),
-                                    cornerRadius = 22.dp,
-                                    tintAlphaBoost = if (a.unlocked) 0.08f else -0.04f,
-                                    elevation = 4.dp
-                                )
+                                .width(146.dp)
+                                .liquidGlass(shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp, tintAlphaBoost = if (a.unlocked) 0.08f else -0.04f, elevation = 4.dp)
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (a.unlocked) p.accentGold else Color.White.copy(alpha = 0.12f)),
+                                modifier = Modifier.size(36.dp).clip(CircleShape).background(if (a.unlocked) p.accentGold else Color.White.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.EmojiEvents,
-                                    null,
-                                    tint = if (a.unlocked) p.obsidian else p.textMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Icon(Icons.Rounded.EmojiEvents, null, tint = if (a.unlocked) p.obsidian else p.textMuted, modifier = Modifier.size(18.dp))
                             }
-                            Text(
-                                text = if (isFa) a.titleFa else a.titleEn,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                color = if (a.unlocked) p.textPrimary else p.textMuted,
-                                maxLines = 1
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color.White.copy(alpha = 0.12f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(a.progress)
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(if (a.unlocked) p.accentGold else p.textSecondary)
-                                )
+                            Text(if (isFa) a.titleFa else a.titleEn, style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = if (a.unlocked) p.textPrimary else p.textMuted, maxLines = 1)
+                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.12f))) {
+                                Box(modifier = Modifier.fillMaxWidth(a.progress).height(5.dp).clip(RoundedCornerShape(3.dp)).background(if (a.unlocked) p.accentGold else p.textSecondary))
                             }
                         }
                     }
@@ -262,74 +190,33 @@ fun ProfileScreen(
             }
         }
 
-        // Gear / Shoe Mileage Tracker
+        // Gear / Shoes Tracker
         item {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp)
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (isFa) "کفش‌ها و تجهیزات" else "Gear & Shoes",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = p.textPrimary
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(L.gearShoes(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
                     GlassIconButton(Icons.Rounded.Add, "Add Gear", { showGearDialog = true }, size = 36.dp, isObsidian = true)
                 }
                 if (gear.isEmpty()) {
-                    Text(
-                        text = if (isFa) "کفشی اضافه نشده." else "No shoes added yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = p.textMuted
-                    )
+                    Text(L.noGear(isFa), style = MaterialTheme.typography.bodyMedium, color = p.textMuted)
                 } else {
                     gear.forEach { g ->
                         val ratio = (g.distanceMeters / g.maxDistanceMeters).toFloat().coerceIn(0f, 1f)
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.DirectionsRun, null, tint = p.textPrimary, modifier = Modifier.size(18.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, null, tint = p.textPrimary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(g.name, style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
-                                    Text(
-                                        "${FormatUtils.formatDistance(g.distanceMeters, unit, 1)} / ${FormatUtils.formatDistanceWithUnit(g.maxDistanceMeters, unit, 0)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = p.textMuted
-                                    )
+                                    Text("${FormatUtils.formatDistance(g.distanceMeters, unit, 1)} / ${FormatUtils.formatDistanceWithUnit(g.maxDistanceMeters, unit, 0)}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
                                 }
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    "Delete Gear",
-                                    tint = p.textMuted,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { onDeleteGear(g.id) }
-                                )
+                                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = p.textMuted, modifier = Modifier.size(18.dp).clickable { onDeleteGear(g.id) })
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(ratio)
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(if (ratio > 0.85f) p.accentCoral else p.accentEmerald)
-                                )
+                            Box(modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.14f))) {
+                                Box(modifier = Modifier.fillMaxWidth(ratio).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (ratio > 0.85f) p.accentCoral else p.accentEmerald))
                             }
                         }
                     }
@@ -337,86 +224,39 @@ fun ProfileScreen(
             }
         }
 
-        // Complete Settings Card
+        // Settings & Optimization Card
         item {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp)
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth().liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = if (isFa) "تنظیمات و بهینه‌سازی" else "Settings & Optimization",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = p.textPrimary
-                )
+                Text(L.settings(isFa), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
 
-                // Language Toggle (EN / FA RTL)
-                SettingChipRow(
-                    title = if (isFa) "زبان برنامه" else "Language",
-                    options = listOf("en" to "English", "fa" to "فارسی"),
-                    selected = settings.language,
-                    onSelect = { lang -> onUpdateSettings { it.copy(language = lang) } }
-                )
+                SettingChipRow(L.language(isFa), listOf("fa" to "فارسی", "en" to "English"), settings.language) { lang ->
+                    onUpdateSettings { it.copy(language = lang) }
+                }
+                SettingChipRow(L.units(isFa), listOf("METRIC" to "km", "IMPERIAL" to "mi"), settings.unitSystem.id) { u ->
+                    onUpdateSettings { it.copy(unitSystem = UnitSystem.fromId(u)) }
+                }
+                SettingChipRow(L.glassTheme(isFa), GlassTheme.entries.map { it.id to it.label(isFa).substringBefore(" ") }, settings.glassTheme.id) { t ->
+                    onUpdateSettings { it.copy(glassTheme = GlassTheme.fromId(t)) }
+                }
+                SettingChipRow(L.mapStyle(isFa), MapStyle.entries.map { it.id to it.label(isFa).substringBefore(" ") }, settings.mapStyle.id) { m ->
+                    onUpdateSettings { it.copy(mapStyle = MapStyle.fromId(m)) }
+                }
+                SettingChipRow(L.gpsProfile(isFa), GpsProfile.entries.map { it.id to it.id.lowercase().replaceFirstChar(Char::uppercase) }, settings.gpsProfile.id) { g ->
+                    onUpdateSettings { it.copy(gpsProfile = GpsProfile.fromId(g)) }
+                }
+                SettingChipRow(L.perfMode(isFa), PerfMode.entries.map { it.id to it.id.lowercase().replaceFirstChar(Char::uppercase) }, settings.perfMode.id) { pm ->
+                    onUpdateSettings { it.copy(perfMode = PerfMode.fromId(pm)) }
+                }
 
-                // Units Toggle
-                SettingChipRow(
-                    title = if (isFa) "واحد اندازه‌گیری" else "Units",
-                    options = listOf("METRIC" to "km", "IMPERIAL" to "mi"),
-                    selected = settings.unitSystem.id,
-                    onSelect = { u -> onUpdateSettings { it.copy(unitSystem = UnitSystem.fromId(u)) } }
-                )
+                SettingSwitchRow(if (isFa) "توقف خودکار (Auto-Pause)" else "Auto-Pause", settings.autoPauseEnabled) { v -> onUpdateSettings { it.copy(autoPauseEnabled = v) } }
+                SettingSwitchRow(if (isFa) "مربی صوتی (Audio Coach)" else "Audio Coach (TTS)", settings.audioCoachEnabled) { v -> onUpdateSettings { it.copy(audioCoachEnabled = v) } }
+                SettingSwitchRow(if (isFa) "یادآور روزانه استریک" else "Daily Streak Reminder", settings.reminderEnabled) { v -> onUpdateSettings { it.copy(reminderEnabled = v) } }
+                SettingSwitchRow(if (isFa) "حالت تردمیل / داخل سالن (سنسور قدم)" else "Indoor Treadmill Mode (Step Sensor)", settings.indoorSensorMode) { v -> onUpdateSettings { it.copy(indoorSensorMode = v) } }
 
-                // Liquid Glass Theme Selector
-                SettingChipRow(
-                    title = if (isFa) "تم شیشه مایع" else "Glass Theme",
-                    options = GlassTheme.entries.map { it.id to it.label(isFa).substringBefore(" ") },
-                    selected = settings.glassTheme.id,
-                    onSelect = { t -> onUpdateSettings { it.copy(glassTheme = GlassTheme.fromId(t)) } }
-                )
-
-                // GPS Accuracy Profile
-                SettingChipRow(
-                    title = if (isFa) "دقت GPS" else "GPS Profile",
-                    options = GpsProfile.entries.map { it.id to it.id.lowercase().replaceFirstChar(Char::uppercase) },
-                    selected = settings.gpsProfile.id,
-                    onSelect = { g -> onUpdateSettings { it.copy(gpsProfile = GpsProfile.fromId(g)) } }
-                )
-
-                // Performance Mode (All Phones Optimization!)
-                SettingChipRow(
-                    title = if (isFa) "بهینه‌سازی عملکرد" else "Performance",
-                    options = PerfMode.entries.map { it.id to it.id.lowercase().replaceFirstChar(Char::uppercase) },
-                    selected = settings.perfMode.id,
-                    onSelect = { pm -> onUpdateSettings { it.copy(perfMode = PerfMode.fromId(pm)) } }
-                )
-
-                SettingSwitchRow(
-                    title = if (isFa) "توقف خودکار (Auto-Pause)" else "Auto-Pause",
-                    checked = settings.autoPauseEnabled,
-                    onChecked = { v -> onUpdateSettings { it.copy(autoPauseEnabled = v) } }
-                )
-                SettingSwitchRow(
-                    title = if (isFa) "مربی صوتی (Audio Coach)" else "Audio Coach (TTS)",
-                    checked = settings.audioCoachEnabled,
-                    onChecked = { v -> onUpdateSettings { it.copy(audioCoachEnabled = v) } }
-                )
-                SettingSwitchRow(
-                    title = if (isFa) "یادآور روزانه استریک" else "Daily Streak Reminder",
-                    checked = settings.reminderEnabled,
-                    onChecked = { v -> onUpdateSettings { it.copy(reminderEnabled = v) } }
-                )
-                SettingSwitchRow(
-                    title = if (isFa) "حالت شبیه‌ساز دمو (بدون GPS)" else "Demo GPS Simulator (Indoor)",
-                    checked = settings.demoModeEnabled,
-                    onChecked = { v -> onUpdateSettings { it.copy(demoModeEnabled = v) } }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onExportJson,
                         colors = ButtonDefaults.buttonColors(containerColor = p.obsidian, contentColor = p.textPrimary),
@@ -425,18 +265,15 @@ fun ProfileScreen(
                     ) {
                         Icon(Icons.Rounded.IosShare, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isFa) "پشتیبان‌گیری JSON" else "Backup JSON", maxLines = 1)
+                        Text(L.backupJson(isFa), maxLines = 1, fontSize = 12.sp)
                     }
                     Button(
-                        onClick = onClearSamples,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White.copy(alpha = 0.14f),
-                            contentColor = p.textPrimary
-                        ),
+                        onClick = { showResetConfirm = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.accentCoral),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isFa) "حذف نمونه‌ها" else "Clear Samples", maxLines = 1)
+                        Text(L.clearAllData(isFa), maxLines = 1, fontSize = 12.sp)
                     }
                 }
             }
@@ -453,50 +290,69 @@ fun ProfileScreen(
             title = { Text(if (isFa) "افزودن کفش جدید" else "Add Running Shoe", color = p.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام مدل" else "Model Name") })
-                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text(if (isFa) "برند" else "Brand") })
-                    OutlinedTextField(value = maxKm, onValueChange = { maxKm = it }, label = { Text(if (isFa) "هدف کیلومتر" else "Max km") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام مدل" else "Model Name") }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text(if (isFa) "برند" else "Brand") }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = maxKm, onValueChange = { maxKm = it.filter(Char::isDigit).take(4) }, label = { Text(if (isFa) "هدف کیلومتر" else "Max km") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (name.isNotBlank()) onAddGear(name, brand.ifBlank { "RS" }, maxKm.toDoubleOrNull() ?: 600.0)
                     showGearDialog = false
-                }) { Text(if (isFa) "افزودن" else "Add", color = p.accentGold) }
+                }) { Text(if (isFa) "افزودن" else "Add", color = p.accentGold, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showGearDialog = false }) { Text(if (isFa) "انصراف" else "Cancel", color = p.textMuted) }
-            }
+            dismissButton = { TextButton(onClick = { showGearDialog = false }) { Text(L.cancel(isFa), color = p.textMuted) } }
         )
     }
 
-    if (showNameDialog) {
+    if (showProfileDialog) {
         var name by remember { mutableStateOf(settings.userName) }
+        var weight by remember { mutableStateOf(settings.weightKg.toInt().toString()) }
+        var height by remember { mutableStateOf(settings.heightCm.toString()) }
         var goal by remember { mutableStateOf(settings.weeklyGoalKm.toInt().toString()) }
         AlertDialog(
-            onDismissRequest = { showNameDialog = false },
+            onDismissRequest = { showProfileDialog = false },
             containerColor = p.bgBottom,
             title = { Text(if (isFa) "ویرایش پروفایل و هدف" else "Edit Profile & Goal", color = p.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام" else "Name") })
-                    OutlinedTextField(value = goal, onValueChange = { goal = it }, label = { Text(if (isFa) "هدف هفتگی (km)" else "Weekly Goal (km)") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام" else "Name") }, singleLine = true, colors = fieldColors)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = weight, onValueChange = { weight = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "وزن (kg)" else "Weight") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = height, onValueChange = { height = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "قد (cm)" else "Height") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(value = goal, onValueChange = { goal = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "هدف هفتگی (km)" else "Weekly Goal (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     onUpdateSettings {
                         it.copy(
-                            userName = name.ifBlank { "Athlete" },
-                            weeklyGoalKm = (goal.toFloatOrNull() ?: 30f).coerceIn(5f, 400f)
+                            userName = name.trim(),
+                            weightKg = (weight.toFloatOrNull() ?: it.weightKg).coerceIn(30f, 220f),
+                            heightCm = (height.toIntOrNull() ?: it.heightCm).coerceIn(120, 230),
+                            weeklyGoalKm = (goal.toFloatOrNull() ?: it.weeklyGoalKm).coerceIn(3f, 400f)
                         )
                     }
-                    showNameDialog = false
-                }) { Text(if (isFa) "ذخیره" else "Save", color = p.accentGold) }
+                    showProfileDialog = false
+                }) { Text(L.save(isFa), color = p.accentGold, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showNameDialog = false }) { Text(if (isFa) "انصراف" else "Cancel", color = p.textMuted) }
-            }
+            dismissButton = { TextButton(onClick = { showProfileDialog = false }) { Text(L.cancel(isFa), color = p.textMuted) } }
+        )
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = p.bgBottom,
+            title = { Text(L.clearAllData(isFa), color = p.textPrimary) },
+            text = { Text(if (isFa) "تمامی تمرین‌ها، رکوردها و تجهیزات ذخیره شده روی این گوشی برای همیشه پاک می‌شوند." else "All local workouts, PRs, notifications, and gear will be permanently deleted.", color = p.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = { showResetConfirm = false; onResetAllData() }) {
+                    Text(L.delete(isFa), color = p.accentCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text(L.cancel(isFa), color = p.textMuted) } }
         )
     }
 }
@@ -505,9 +361,7 @@ fun ProfileScreen(
 private fun PrGlassTile(title: String, value: String, modifier: Modifier = Modifier) {
     val p = LocalRsPalette.current
     Column(
-        modifier = modifier
-            .liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevation = 4.dp)
-            .padding(12.dp),
+        modifier = modifier.liquidGlass(shape = RoundedCornerShape(18.dp), cornerRadius = 18.dp, elevation = 4.dp).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(Icons.Rounded.EmojiEvents, null, tint = p.accentGold, modifier = Modifier.size(16.dp))
@@ -518,12 +372,7 @@ private fun PrGlassTile(title: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun SettingChipRow(
-    title: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    onSelect: (String) -> Unit
-) {
+private fun SettingChipRow(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     val p = LocalRsPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
@@ -535,21 +384,12 @@ private fun SettingChipRow(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (active) p.obsidian else Color.White.copy(alpha = 0.10f))
-                        .border(
-                            1.dp,
-                            if (active) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f),
-                            RoundedCornerShape(14.dp)
-                        )
+                        .border(1.dp, if (active) p.accentGold.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
                         .clickable { onSelect(id) }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal),
-                        color = p.textPrimary,
-                        maxLines = 1
-                    )
+                    Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Normal), color = p.textPrimary, maxLines = 1)
                 }
             }
         }
@@ -557,24 +397,16 @@ private fun SettingChipRow(
 }
 
 @Composable
-private fun SettingSwitchRow(
-    title: String,
-    checked: Boolean,
-    onChecked: (Boolean) -> Unit
-) {
+private fun SettingSwitchRow(title: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     val p = LocalRsPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = p.textPrimary)
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = p.textPrimary, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onChecked,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = p.obsidian,
-                checkedTrackColor = p.textPrimary,
+                checkedTrackColor = p.accentGold,
                 uncheckedThumbColor = p.textSecondary,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
             )

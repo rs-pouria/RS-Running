@@ -105,7 +105,8 @@ data class LiveSplit(
 data class LiveTrackingState(
     val status: TrackingStatus = TrackingStatus.IDLE,
     val activityType: ActivityType = ActivityType.RUN,
-    val isSimulated: Boolean = false,
+    val isIndoorMode: Boolean = false,
+    val hasGpsFix: Boolean = false,
     val startTimeMs: Long = 0L,
     val movingDurationMs: Long = 0L,
     val elapsedDurationMs: Long = 0L,
@@ -131,7 +132,7 @@ data class LiveTrackingState(
     val routePoints: List<RouteLatLon> = emptyList(),
     val splits: List<LiveSplit> = emptyList(),
     val isPrPace: Boolean = false,
-    val weatherTempC: Int = 22
+    val weatherTempC: Int? = null
 )
 
 data class Achievement(

@@ -1,5 +1,11 @@
 package com.rsrunning.app.ui.components
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.OvalShape
+import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,31 +13,264 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rsrunning.app.data.MapStyle
+import com.rsrunning.app.domain.GlassTheme
 import com.rsrunning.app.domain.RouteLatLon
 import com.rsrunning.app.ui.theme.LocalRsPalette
-import kotlin.math.cos
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
- * Sleek monochrome dark route map preview styled directly after the Dribbble reference shots:
- * - Zero API keys, works 100% offline instantaneously
- * - Subtle procedural urban street/topo grid texture
- * - Crisp dark obsidian route polyline with start play pin & finish flag pin
+ * Builds a sleek custom ColorMatrixColorFilter transforming live OpenStreetMap tiles
+ * to harmonize seamlessly with the active RS Running Liquid Glass theme:
+ * - Slate Quartz: matte charcoal-slate streets with soft silver roads
+ * - Midnight Obsidian: ultra-dark OLED night map
+ * - Alpine Frost: cool slate-blue winter monochrome map
+ */
+fun createThemeMapFilter(glassTheme: GlassTheme): ColorMatrixColorFilter {
+    val invert = floatArrayOf(
+        -1f, 0f, 0f, 0f, 255f,
+        0f, -1f, 0f, 0f, 255f,
+        0f, 0f, -1f, 0f, 255f,
+        0f, 0f, 0f, 1f, 0f
+    )
+    val desat = ColorMatrix().apply { setSaturation(0.08f) }
+    val tone = when (glassTheme) {
+        GlassTheme.SLATE_QUARTZ -> floatArrayOf(
+            0.52f, 0f, 0f, 0f, 44f,
+            0f, 0.54f, 0f, 0f, 48f,
+            0f, 0f, 0.59f, 0f, 56f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        GlassTheme.MIDNIGHT_OBSIDIAN -> floatArrayOf(
+            0.34f, 0f, 0f, 0f, 12f,
+            0f, 0.36f, 0f, 0f, 14f,
+            0f, 0f, 0.42f, 0f, 18f,
+            0f, 0f, 0f, 1f, 0f
+        )
+        GlassTheme.ALPINE_FROST -> floatArrayOf(
+            0.50f, 0f, 0f, 0f, 46f,
+            0f, 0.58f, 0f, 0f, 58f,
+            0f, 0f, 0.68f, 0f, 74f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    }
+    val matrix = ColorMatrix(invert)
+    matrix.postConcat(desat)
+    matrix.postConcat(ColorMatrix(tone))
+    return ColorMatrixColorFilter(matrix)
+}
+
+/**
+ * REAL interactive OSMDroid street/topo map styled directly in RS Running's dark Liquid Glass palette.
+ * Supports pan, pinch-zoom, auto-follow live GPS puck, route polyline drawing, and zero API keys.
+ */
+@Composable
+fun RealInteractiveMap(
+    routePoints: List<RouteLatLon>,
+    currentLat: Double?,
+    currentLon: Double?,
+    glassTheme: GlassTheme,
+    mapStyle: MapStyle,
+    modifier: Modifier = Modifier,
+    followUser: Boolean = true,
+    interactive: Boolean = true,
+    recenterNonce: Int = 0,
+    replayFraction: Float = 1f,
+    routeColorOverride: Color? = null
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val p = LocalRsPalette.current
+    val routeArgb = (routeColorOverride ?: p.accentGold).toArgb()
+    val haloArgb = Color.Black.copy(alpha = 0.55f).toArgb()
+
+    val mapView = remember {
+        MapView(context).apply {
+            setMultiTouchControls(interactive)
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+            isHorizontalMapRepetitionEnabled = false
+            isVerticalMapRepetitionEnabled = false
+            minZoomLevel = 3.0
+            maxZoomLevel = 20.0
+            controller.setZoom(16.5)
+            // Start cleanly centered on Tehran or user's last fix until real GPS locks
+            val initPt = if (currentLat != null && currentLon != null) {
+                GeoPoint(currentLat, currentLon)
+            } else if (routePoints.isNotEmpty()) {
+                GeoPoint(routePoints.last().lat, routePoints.last().lon)
+            } else {
+                GeoPoint(35.6892, 51.3890)
+            }
+            controller.setCenter(initPt)
+            setBackgroundColor(p.mapBase.toArgb())
+            if (!interactive) {
+                setOnTouchListener { _, event -> event.action == MotionEvent.ACTION_MOVE }
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDetach()
+        }
+    }
+
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier.fillMaxSize(),
+        update = { mv ->
+            val targetSource = when (mapStyle) {
+                MapStyle.TOPO -> TileSourceFactory.OpenTopo
+                else -> TileSourceFactory.MAPNIK
+            }
+            if (mv.tileProvider.tileSource.name() != targetSource.name()) {
+                mv.setTileSource(targetSource)
+            }
+            mv.overlayManager.tilesOverlay.setColorFilter(
+                if (mapStyle == MapStyle.SLATE_DARK) createThemeMapFilter(glassTheme) else null
+            )
+            mv.overlayManager.tilesOverlay.loadingBackgroundColor = p.mapBase.toArgb()
+            mv.overlayManager.tilesOverlay.loadingLineColor = p.mapRoad.toArgb()
+
+            mv.overlays.clear()
+
+            val limit = if (routePoints.size >= 2) {
+                (routePoints.size * replayFraction.coerceIn(0.02f, 1f)).toInt().coerceIn(2, routePoints.size)
+            } else routePoints.size
+
+            val visibleGeo = routePoints.take(limit).map { GeoPoint(it.lat, it.lon) }
+
+            if (visibleGeo.size >= 2) {
+                // Dark shadow under polyline for crisp readability on every tile layer
+                val halo = Polyline(mv).apply {
+                    setPoints(visibleGeo)
+                    outlinePaint.color = haloArgb
+                    outlinePaint.strokeWidth = 18f
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                    outlinePaint.isAntiAlias = true
+                }
+                val line = Polyline(mv).apply {
+                    setPoints(visibleGeo)
+                    outlinePaint.color = routeArgb
+                    outlinePaint.strokeWidth = 10f
+                    outlinePaint.strokeCap = Paint.Cap.ROUND
+                    outlinePaint.strokeJoin = Paint.Join.ROUND
+                    outlinePaint.isAntiAlias = true
+                }
+                mv.overlays.add(halo)
+                mv.overlays.add(line)
+
+                // Start dot (white with dark rim)
+                val startMarker = Marker(mv).apply {
+                    position = visibleGeo.first()
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = createCircleDrawable(26, Color(0xFFF6F8FB).toArgb(), Color(0xFF14161A).toArgb(), 5)
+                    title = "Start"
+                }
+                mv.overlays.add(startMarker)
+
+                if (!followUser && visibleGeo.size >= 2) {
+                    val endMarker = Marker(mv).apply {
+                        position = visibleGeo.last()
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = createCircleDrawable(28, Color(0xFF14161A).toArgb(), routeArgb, 5)
+                        title = "Finish"
+                    }
+                    mv.overlays.add(endMarker)
+                }
+            }
+
+            // Live pulsing user GPS marker
+            if (currentLat != null && currentLon != null) {
+                val userPt = GeoPoint(currentLat, currentLon)
+                val haloMarker = Marker(mv).apply {
+                    position = userPt
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = createCircleDrawable(76, Color(routeArgb).copy(alpha = 0.25f).toArgb(), Color.Transparent.toArgb(), 0)
+                }
+                val coreMarker = Marker(mv).apply {
+                    position = userPt
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = createCircleDrawable(34, Color(0xFFF6F8FB).toArgb(), Color(0xFF14161A).toArgb(), 6)
+                }
+                mv.overlays.add(haloMarker)
+                mv.overlays.add(coreMarker)
+
+                if (followUser) {
+                    mv.controller.animateTo(userPt)
+                    if (recenterNonce > 0) mv.controller.setZoom(17.0)
+                }
+            } else if (visibleGeo.size >= 2 && !followUser && recenterNonce >= 0 && replayFraction >= 0.99f) {
+                runCatching {
+                    val box = BoundingBox.fromGeoPoints(visibleGeo).increaseByScale(1.38f)
+                    mv.zoomToBoundingBox(box, false)
+                }
+            }
+            mv.invalidate()
+        }
+    )
+}
+
+private fun createCircleDrawable(sizePx: Int, fillArgb: Int, strokeArgb: Int, strokePx: Int): android.graphics.drawable.Drawable {
+    val bg = ShapeDrawable(OvalShape()).apply {
+        intrinsicWidth = sizePx
+        intrinsicHeight = sizePx
+        paint.color = fillArgb
+        paint.isAntiAlias = true
+    }
+    if (strokePx <= 0) return bg
+    val outer = ShapeDrawable(OvalShape()).apply {
+        intrinsicWidth = sizePx
+        intrinsicHeight = sizePx
+        paint.color = strokeArgb
+        paint.isAntiAlias = true
+    }
+    return android.graphics.drawable.LayerDrawable(arrayOf(outer, bg)).apply {
+        setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
+    }
+}
+
+/**
+ * Lightweight crisp route thumbnail used inside scrollable feed cards so Recycler/LazyColumn
+ * stays silky 120fps without instantiating dozens of heavy MapView tiles simultaneously.
+ * Tapping the card opens the full interactive real street map!
  */
 @Composable
 fun StylizedRoutePreview(
@@ -48,7 +287,7 @@ fun StylizedRoutePreview(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    listOf(p.mapBase.copy(alpha = 0.92f), p.bgBottom.copy(alpha = 0.95f))
+                    listOf(p.mapBase.copy(alpha = 0.95f), p.bgBottom.copy(alpha = 0.98f))
                 )
             )
             .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
@@ -57,23 +296,12 @@ fun StylizedRoutePreview(
             val w = size.width
             val h = size.height
 
-            // Subtle monochrome street / topographic mesh lines
-            val roadColor = p.mapRoad.copy(alpha = 0.42f)
-            val minorRoad = p.mapRoad.copy(alpha = 0.22f)
-            val seed = if (points.isNotEmpty()) ((points.first().lat * 1000).toInt()) else 17
-
-            for (i in 1..6) {
-                val y = (h / 7f) * i + sin(i * 1.4 + seed).toFloat() * 6f
-                drawLine(minorRoad, Offset(0f, y), Offset(w, y + cos((i + seed).toDouble()).toFloat() * 14f), strokeWidth = 1.6f)
+            // Clean faint coordinate reticle
+            val grid = Color.White.copy(alpha = 0.06f)
+            for (i in 1..4) {
+                drawLine(grid, Offset(0f, h * i / 5f), Offset(w, h * i / 5f), strokeWidth = 1f)
+                drawLine(grid, Offset(w * i / 5f, 0f), Offset(w * i / 5f, h), strokeWidth = 1f)
             }
-            for (i in 1..5) {
-                val x = (w / 6f) * i + cos(i * 1.2 + seed).toFloat() * 6f
-                drawLine(minorRoad, Offset(x, 0f), Offset(x + sin((i + seed).toDouble()).toFloat() * 18f, h), strokeWidth = 1.6f)
-            }
-            // Major arterial diagonal strokes
-            drawLine(roadColor, Offset(0f, h * 0.68f), Offset(w, h * 0.28f), strokeWidth = 3.5f)
-            drawLine(roadColor, Offset(w * 0.22f, 0f), Offset(w * 0.78f, h), strokeWidth = 3.2f)
-            drawLine(roadColor, Offset(0f, h * 0.25f), Offset(w * 0.58f, h), strokeWidth = 2.4f)
 
             if (points.size < 2) return@Canvas
 
@@ -89,7 +317,7 @@ fun StylizedRoutePreview(
             }
             val latSpan = (maxLat - minLat).coerceAtLeast(0.0005)
             val lonSpan = (maxLon - minLon).coerceAtLeast(0.0005)
-            val pad = min(w, h) * 0.16f
+            val pad = min(w, h) * 0.18f
 
             fun toOffset(pt: RouteLatLon): Offset {
                 val x = pad + ((pt.lon - minLon) / lonSpan).toFloat() * (w - pad * 2f)
@@ -106,180 +334,25 @@ fun StylizedRoutePreview(
                 path.lineTo(pt.x, pt.y)
             }
 
-            // Soft luminous halo behind route stroke
             drawPath(
                 path = path,
-                color = Color.White.copy(alpha = 0.20f),
-                style = Stroke(width = 9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                color = Color.Black.copy(alpha = 0.35f),
+                style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-            // Primary crisp obsidian/luminous route stroke
             drawPath(
                 path = path,
                 color = p.mapRoute,
-                style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                style = Stroke(width = 5.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
             if (showEndpoints) {
                 val start = toOffset(points.first())
                 val end = toOffset(points[limit - 1])
-
-                // Start white play pin
-                drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 14f, center = start)
-                drawCircle(color = Color(0xFFF6F8FB), radius = 11f, center = start)
-                val playTri = Path().apply {
-                    moveTo(start.x - 3f, start.y - 5f)
-                    lineTo(start.x + 5f, start.y)
-                    lineTo(start.x - 3f, start.y + 5f)
-                    close()
-                }
-                drawPath(playTri, color = Color(0xFF14161A))
-
-                // Finish dark badge with white flag dot
-                drawCircle(color = Color.White.copy(alpha = 0.30f), radius = 14f, center = end)
-                drawCircle(color = Color(0xFF14161A), radius = 11f, center = end)
-                drawLine(Color.White, Offset(end.x - 3f, end.y + 5f), Offset(end.x - 3f, end.y - 5f), strokeWidth = 2f)
-                val flag = Path().apply {
-                    moveTo(end.x - 3f, end.y - 5f)
-                    lineTo(end.x + 5f, end.y - 2f)
-                    lineTo(end.x - 3f, end.y + 1f)
-                    close()
-                }
-                drawPath(flag, color = Color.White)
+                drawCircle(color = Color(0xFFF6F8FB), radius = 9f, center = start)
+                drawCircle(color = p.obsidian, radius = 4f, center = start)
+                drawCircle(color = p.obsidian, radius = 10f, center = end)
+                drawCircle(color = p.mapRoute, radius = 5f, center = end)
             }
-        }
-    }
-}
-
-/**
- * Full-bleed atmospheric Live Tracking Map canvas featuring the signature liquid-glass
- * directional compass puck (glowing conic sweep + dark arrowhead) and live route trail.
- */
-@Composable
-fun LiveCompassMapCanvas(
-    points: List<RouteLatLon>,
-    headingDeg: Float,
-    modifier: Modifier = Modifier
-) {
-    val p = LocalRsPalette.current
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(p.bgTop.copy(alpha = 0.92f), p.bgMid, p.bgBottom),
-                    radius = 1200f
-                )
-            )
-    ) {
-        val w = size.width
-        val h = size.height
-        val cx = w * 0.50f
-        val cy = h * 0.38f
-
-        // Subtle topographic contour rings & urban grid drifting under compass
-        val offsetLat = if (points.isNotEmpty()) ((points.last().lat * 5000) % 120).toFloat() else 0f
-        val offsetLon = if (points.isNotEmpty()) ((points.last().lon * 5000) % 120).toFloat() else 0f
-        val gridPaint = Color.White.copy(alpha = 0.055f)
-        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), 0f)
-
-        for (i in -2..9) {
-            val y = i * 115f + (offsetLat % 115f)
-            drawLine(gridPaint, Offset(0f, y), Offset(w, y + 36f), strokeWidth = 1.5f)
-        }
-        for (i in -2..6) {
-            val x = i * 115f - (offsetLon % 115f)
-            drawLine(gridPaint, Offset(x, 0f), Offset(x - 28f, h), strokeWidth = 1.5f)
-        }
-        // Subtle radar range ring
-        drawCircle(
-            color = Color.White.copy(alpha = 0.09f),
-            radius = w * 0.34f,
-            center = Offset(cx, cy),
-            style = Stroke(width = 1.5f, pathEffect = dash)
-        )
-
-        // Trailing route polyline anchored to current live puck position
-        if (points.size >= 2) {
-            val last = points.last()
-            val scale = 26_000f // high visual zoom around runner
-            val path = Path()
-            val startIdx = (points.size - 120).coerceAtLeast(0)
-            for (i in startIdx until points.size) {
-                val pt = points[i]
-                val dx = ((pt.lon - last.lon) * scale).toFloat()
-                val dy = (-(pt.lat - last.lat) * scale).toFloat()
-                val sx = cx + dx
-                val sy = cy + dy
-                if (i == startIdx) path.moveTo(sx, sy) else path.lineTo(sx, sy)
-            }
-            drawPath(
-                path = path,
-                color = Color.Black.copy(alpha = 0.25f),
-                style = Stroke(width = 24f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawPath(
-                path = path,
-                color = p.obsidian.copy(alpha = 0.88f),
-                style = Stroke(width = 15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        } else {
-            // Subtle idle preview curve leading into compass puck (matches reference aesthetic)
-            val curve = Path().apply {
-                moveTo(cx - w * 0.22f, -20f)
-                cubicTo(cx - w * 0.14f, h * 0.18f, cx - w * 0.05f, cy - 90f, cx, cy)
-            }
-            drawPath(
-                path = curve,
-                color = p.obsidian.copy(alpha = 0.55f),
-                style = Stroke(width = 16f, cap = StrokeCap.Round)
-            )
-        }
-
-        // Signature Liquid Glass Compass Puck with luminous white directional sweep
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = 0.42f), Color.Transparent),
-                center = Offset(cx, cy),
-                radius = 120f
-            ),
-            center = Offset(cx, cy),
-            radius = 120f
-        )
-        rotate(degrees = headingDeg, pivot = Offset(cx, cy)) {
-            // Directional light cone
-            drawArc(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.18f)),
-                    center = Offset(cx, cy),
-                    radius = 78f
-                ),
-                startAngle = -132f,
-                sweepAngle = 84f,
-                useCenter = true,
-                topLeft = Offset(cx - 78f, cy - 78f),
-                size = androidx.compose.ui.geometry.Size(156f, 156f)
-            )
-            // Outer glass ring puck
-            drawCircle(
-                color = Color.White.copy(alpha = 0.22f),
-                radius = 56f,
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.72f),
-                radius = 56f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 2.2f)
-            )
-            // Crisp dark directional arrowhead
-            val arrow = Path().apply {
-                moveTo(cx, cy - 22f)
-                lineTo(cx + 18f, cy + 16f)
-                lineTo(cx, cy + 7f)
-                lineTo(cx - 18f, cy + 16f)
-                close()
-            }
-            drawPath(arrow, color = p.obsidian)
         }
     }
 }
