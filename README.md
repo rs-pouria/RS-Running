@@ -13,7 +13,7 @@
 
 <br/>
 
-**[⬇️ دانلود مستقیم نسخه نهایی APK (RS-Running-v4.0.0-release.apk)](https://github.com/rs-pouria/RS-Running/raw/main/releases/RS-Running-v4.0.0-release.apk)** · [صفحه ریلیز](https://github.com/rs-pouria/RS-Running/releases/tag/v4.0.0)
+**[⬇️ دانلود مستقیم نسخه نهایی APK (RS-Running-v4.0.0-release.apk)](https://github.com/rs-pouria/RS-Running/releases/download/v4.0.0/RS-Running-v4.0.0-release.apk)** · [صفحه ریلیز](https://github.com/rs-pouria/RS-Running/releases/tag/v4.0.0)
 
 <br/>
 
