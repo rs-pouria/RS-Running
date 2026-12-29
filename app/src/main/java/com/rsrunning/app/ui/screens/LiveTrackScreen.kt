@@ -342,9 +342,46 @@ fun LiveTrackScreen(
                             }
                             if (state.satellitesUsed > 0) append(" • ${state.satellitesUsed}/${state.satellitesVisible} sat")
                             if (state.gpsAccuracyM > 0f && !state.isIndoorMode) append(" • ±${state.gpsAccuracyM.toInt()}m")
+                            if (state.gpsConfidencePct > 0 && !state.isIndoorMode) append(" • ${state.gpsConfidencePct}%")
+                            if (state.rejectedSpikes > 0 && !state.isIndoorMode) append(" • ${state.rejectedSpikes}✗")
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = p.textPrimary
+                    )
+                }
+            }
+
+            // Guided Interval Workout Phase Banner (RunnerUp-style)
+            if (state.activeIntervalPresetId != null && state.intervalPhaseType != null && state.intervalRemainingSec > 0) {
+                val phaseColor = when (state.intervalPhaseType) {
+                    com.rsrunning.app.domain.IntervalPhaseType.HARD -> p.accentGold
+                    com.rsrunning.app.domain.IntervalPhaseType.RECOVERY -> p.accentEmerald
+                    else -> p.textSecondary
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(p.obsidian.copy(alpha = 0.85f))
+                        .border(1.dp, phaseColor.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(phaseColor))
+                    Text(
+                        text = if (isFa) state.intervalLabelFa else state.intervalLabelEn,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = phaseColor
+                    )
+                    Text(
+                        text = FormatUtils.formatDuration(state.intervalRemainingSec * 1000L),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = p.textPrimary
+                    )
+                    Text(
+                        text = "\u2066${state.intervalStepIndex + 1}/${state.intervalTotalSteps}\u2069",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted
                     )
                 }
             }
@@ -376,7 +413,7 @@ fun LiveTrackScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, tintAlphaBoost = 0.08f, elevation = 10.dp)
+                    .liquidGlass(shape = RoundedCornerShape(26.dp), cornerRadius = 26.dp, tintAlphaBoost = 0.08f)
                     .clickable { altMetricsPage = !altMetricsPage }
                     .padding(horizontal = 12.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,

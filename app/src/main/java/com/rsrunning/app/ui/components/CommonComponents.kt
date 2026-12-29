@@ -248,7 +248,9 @@ fun GlassMetricPill(
     val p = LocalRsPalette.current
     Column(
         modifier = modifier
-            .liquidGlass(shape = RoundedCornerShape(16.dp), cornerRadius = 16.dp, elevation = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

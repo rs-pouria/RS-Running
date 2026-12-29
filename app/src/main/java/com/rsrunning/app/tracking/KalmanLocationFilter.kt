@@ -12,16 +12,20 @@ data class FilteredFix(
     val speedMps: Double,
     val timestampMs: Long,
     val distanceDeltaM: Double,
-    val accepted: Boolean
+    val accepted: Boolean,
+    val confidencePct: Int = 100
 )
 
 /**
- * High-precision adaptive Kalman location filter specifically tuned for running, walking,
- * trail, hiking, and cycling GPS streams. Eliminates indoor drift, multipath urban-canyon
- * spikes, and unrealistic teleport jumps while preserving true hairpin turns.
+ * IMU-Assisted Adaptive 2D Kalman Location Filter with GNSS Doppler Speed Fusion & ZUPT.
+ *
+ * Design patterns inspired by:
+ * - maddevsio/mad-location-manager-lib (accelerometer + GPS Kalman fusion)
+ * - KotLetaallReady/adaptive-kalman-filter-sdk (dynamic process-noise adaptation)
+ * - erkinavcii/Running_Tracker (GNSS Doppler speed weighting for crisp sprint pacing)
  */
 class KalmanLocationFilter(
-    private val processNoiseMps: Double = 3.0
+    private val baseProcessNoiseMps: Double = 2.8
 ) {
     private var variance = -1.0
     private var estLat = 0.0
@@ -31,6 +35,15 @@ class KalmanLocationFilter(
     private var lastAcceptedLon = 0.0
     private var lastAcceptedTimeMs = 0L
 
+    var rejectedSpikes: Int = 0
+        private set
+    var rejectedLowAccuracy: Int = 0
+        private set
+    var zuptSuppressedCount: Int = 0
+        private set
+    var lastConfidencePct: Int = 0
+        private set
+
     fun reset() {
         variance = -1.0
         estLat = 0.0
@@ -39,8 +52,18 @@ class KalmanLocationFilter(
         lastAcceptedLat = 0.0
         lastAcceptedLon = 0.0
         lastAcceptedTimeMs = 0L
+        rejectedSpikes = 0
+        rejectedLowAccuracy = 0
+        zuptSuppressedCount = 0
+        lastConfidencePct = 0
     }
 
+    /**
+     * @param reportedSpeedMps GNSS Doppler speed (from location.speed when available)
+     * @param speedAccuracyMps 1-sigma Doppler speed uncertainty (API 26+ location.speedAccuracyMetersPerSecond)
+     * @param imuMotionScale Dynamic multiplier from accelerometer energy (0.25 stationary .. 1.6 sprint)
+     * @param imuStationary True when IMU detects sustained stillness (triggers Zero-Velocity Update)
+     */
     fun process(
         lat: Double,
         lon: Double,
@@ -48,24 +71,30 @@ class KalmanLocationFilter(
         reportedSpeedMps: Float,
         timestampMs: Long,
         maxAccuracyM: Float,
-        maxRealisticSpeedMps: Double
+        maxRealisticSpeedMps: Double,
+        speedAccuracyMps: Float = 0f,
+        imuMotionScale: Float = 1.0f,
+        imuStationary: Boolean = false
     ): FilteredFix {
         if (lat.isNaN() || lon.isNaN() || (lat == 0.0 && lon == 0.0)) {
-            return FilteredFix(estLat, estLon, accuracyM, 0.0, timestampMs, 0.0, false)
+            return FilteredFix(estLat, estLon, accuracyM, 0.0, timestampMs, 0.0, false, 0)
         }
         val clampedAccuracy = accuracyM.coerceAtLeast(1.5f)
 
-        // Reject wildly inaccurate fixes
+        // Accuracy confidence score (5m -> ~95%, 15m -> ~65%, 30m -> ~25%)
+        val conf = ((1.0 - ((clampedAccuracy - 3f) / 38f)) * 100.0).toInt().coerceIn(5, 100)
+        lastConfidencePct = conf
+
         if (clampedAccuracy > maxAccuracyM) {
-            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false)
+            rejectedLowAccuracy++
+            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false, conf)
         }
 
-        // Reject stale or duplicate timestamps
         if (lastTimestampMs > 0L && timestampMs <= lastTimestampMs) {
-            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false)
+            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false, conf)
         }
 
-        // Initialize on first valid fix
+        // First valid fix initializes filter state
         if (variance < 0.0) {
             estLat = lat
             estLon = lon
@@ -74,26 +103,27 @@ class KalmanLocationFilter(
             lastTimestampMs = timestampMs
             lastAcceptedTimeMs = timestampMs
             variance = (clampedAccuracy * clampedAccuracy).toDouble()
-            return FilteredFix(lat, lon, clampedAccuracy, 0.0, timestampMs, 0.0, true)
+            return FilteredFix(lat, lon, clampedAccuracy, 0.0, timestampMs, 0.0, true, conf)
         }
 
         val dtSec = ((timestampMs - lastTimestampMs) / 1000.0).coerceAtLeast(0.1)
         val rawJumpM = haversineMeters(estLat, estLon, lat, lon)
         val impliedSpeedMps = rawJumpM / dtSec
 
-        // Reject impossible teleport jumps
+        // Anti-teleport multipath spike rejection
         if (impliedSpeedMps > maxRealisticSpeedMps * 1.35 && rawJumpM > 15.0) {
-            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false)
+            rejectedSpikes++
+            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false, conf)
         }
 
-        // Predict covariance growth over time
-        variance += dtSec * processNoiseMps * processNoiseMps
+        // Adaptive process noise Q modulated by live IMU movement energy
+        val clampedMotion = imuMotionScale.coerceIn(0.25f, 1.8f).toDouble()
+        val adaptiveQ = baseProcessNoiseMps * clampedMotion
+        variance += dtSec * adaptiveQ * adaptiveQ
 
-        // Kalman gain weighted by measurement accuracy squared
         val measVariance = (clampedAccuracy * clampedAccuracy).toDouble()
         val k = variance / (variance + measVariance)
 
-        // Update estimate
         estLat += k * (lat - estLat)
         estLon += k * (lon - estLon)
         variance *= (1.0 - k)
@@ -101,23 +131,51 @@ class KalmanLocationFilter(
 
         val deltaM = haversineMeters(lastAcceptedLat, lastAcceptedLon, estLat, estLon)
         val segDtSec = ((timestampMs - lastAcceptedTimeMs) / 1000.0).coerceAtLeast(0.1)
-        val computedSpeed = deltaM / segDtSec
+        val positionSpeed = deltaM / segDtSec
 
-        // Dynamic jitter gate: ignore stationary drift below 0.9m..2.8m depending on accuracy
+        // ZUPT (Zero-Velocity Update): suppress GPS wander while athlete stands still at a light
+        if (imuStationary && deltaM < (clampedAccuracy * 0.75).coerceIn(3.5, 14.0) && reportedSpeedMps < 0.7f) {
+            zuptSuppressedCount++
+            return FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false, conf)
+        }
+
+        // Dynamic jitter gate
         val minNoiseThresholdM = (clampedAccuracy * 0.22).coerceIn(0.9, 2.8)
         return if (deltaM >= minNoiseThresholdM) {
-            val blendedSpeed = if (reportedSpeedMps > 0.2f && reportedSpeedMps < maxRealisticSpeedMps) {
-                reportedSpeedMps * 0.65 + computedSpeed * 0.35
-            } else {
-                computedSpeed.coerceAtMost(maxRealisticSpeedMps)
-            }
+            // GNSS Doppler speed fusion weighted inversely by speedAccuracyMetersPerSecond
+            val fusedSpeed = fuseDopplerSpeed(
+                dopplerMps = reportedSpeedMps.toDouble(),
+                dopplerAccMps = speedAccuracyMps.toDouble(),
+                posSpeedMps = positionSpeed,
+                maxRealisticSpeedMps = maxRealisticSpeedMps
+            )
             lastAcceptedLat = estLat
             lastAcceptedLon = estLon
             lastAcceptedTimeMs = timestampMs
-            FilteredFix(estLat, estLon, clampedAccuracy, blendedSpeed, timestampMs, deltaM, true)
+            FilteredFix(estLat, estLon, clampedAccuracy, fusedSpeed, timestampMs, deltaM, true, conf)
         } else {
-            FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false)
+            FilteredFix(estLat, estLon, clampedAccuracy, 0.0, timestampMs, 0.0, false, conf)
         }
+    }
+
+    private fun fuseDopplerSpeed(
+        dopplerMps: Double,
+        dopplerAccMps: Double,
+        posSpeedMps: Double,
+        maxRealisticSpeedMps: Double
+    ): Double {
+        if (dopplerMps <= 0.15 || dopplerMps > maxRealisticSpeedMps * 1.15) {
+            return posSpeedMps.coerceAtMost(maxRealisticSpeedMps)
+        }
+        // Higher confidence weight to GNSS Doppler when speedAccuracy is tight (< 1.5 m/s)
+        val dopplerWeight = when {
+            dopplerAccMps in 0.05..0.6 -> 0.85
+            dopplerAccMps in 0.6..1.5 -> 0.72
+            dopplerAccMps > 1.5 -> 0.45
+            else -> 0.68
+        }
+        return (dopplerMps * dopplerWeight + posSpeedMps * (1.0 - dopplerWeight))
+            .coerceIn(0.0, maxRealisticSpeedMps)
     }
 
     companion object {

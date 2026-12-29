@@ -21,6 +21,10 @@
 -keep class com.rsrunning.app.widget.** { *; }
 -keep class com.rsrunning.app.service.** { *; }
 
+# Haze Liquid Glass backdrop blur library
+-keep class dev.chrisbanes.haze.** { *; }
+-dontwarn dev.chrisbanes.haze.**
+
 # Compose runtime optimizations
 -dontwarn androidx.compose.**
 -dontwarn kotlinx.coroutines.**

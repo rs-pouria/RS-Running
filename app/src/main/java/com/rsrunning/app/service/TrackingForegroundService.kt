@@ -28,9 +28,11 @@ import com.rsrunning.app.R
 import com.rsrunning.app.data.AppPreferences
 import com.rsrunning.app.data.TrackPointEntity
 import com.rsrunning.app.domain.ActivityType
+import com.rsrunning.app.domain.IntervalPreset
 import com.rsrunning.app.domain.LiveSplit
 import com.rsrunning.app.domain.RouteLatLon
 import com.rsrunning.app.domain.TrackingStatus
+import com.rsrunning.app.domain.TrainingCoachEngine
 import com.rsrunning.app.tracking.ElevationSmoother
 import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
@@ -76,6 +78,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private var bestPaceSec = Double.MAX_VALUE
     private var lastHeading = 0f
     private var lastBaroAltM: Double? = null
+    @Volatile private var imuMotionScale = 1.0f
+    @Volatile private var imuStationary = false
     private val rollingSpeeds = ArrayDeque<Pair<Long, Double>>()
     private val splits = mutableListOf<LiveSplit>()
     private val routePoints = mutableListOf<RouteLatLon>()
@@ -83,19 +87,23 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private var indoorMode = false
     private var autoPauseStreak = 0
 
+    // Guided interval workout state (RunnerUp-inspired)
+    private var activePreset: IntervalPreset? = null
+    private var intervalStepIdx = 0
+    private var intervalRemainingSec = 0
+
     override fun onCreate() {
         super.onCreate()
         prefs = AppPreferences(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        NotificationChannels.createAll(this)
-        tts = TextToSpeech(this, this)
+        runCatching { NotificationChannels.createAll(this) }
+        runCatching { tts = TextToSpeech(this, this) }
         sensorFusion = SensorFusionManager(
             context = this,
             onStepDelta = { delta, cadence ->
                 if (TrackingStateHolder.state.value.status == TrackingStatus.TRACKING) {
                     totalSteps += delta
                     if (cadence > 0) latestCadence = cadence
-                    // In real indoor treadmill mode (no GPS), derive distance from user's height-calibrated stride!
                     if (indoorMode && delta > 0) {
                         val heightM = prefs.current.heightCm.coerceIn(130, 220) / 100.0
                         val strideFactor = if (currentType == ActivityType.RUN) 0.56 else 0.415
@@ -113,7 +121,11 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                     }
                 }
             },
-            onBaroAltitude = { alt -> lastBaroAltM = alt }
+            onBaroAltitude = { alt -> lastBaroAltM = alt },
+            onImuMotion = { scale, stationary ->
+                imuMotionScale = scale
+                imuStationary = stationary
+            }
         )
     }
 
@@ -134,7 +146,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             ACTION_START -> {
                 val typeId = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: ActivityType.RUN.id
                 val indoor = intent.getBooleanExtra(EXTRA_INDOOR_MODE, prefs.current.indoorSensorMode)
-                startTracking(ActivityType.fromId(typeId), indoor)
+                val presetId = intent.getStringExtra(EXTRA_INTERVAL_PRESET_ID)
+                startTracking(ActivityType.fromId(typeId), indoor, TrainingCoachEngine.presetById(presetId))
             }
             ACTION_PAUSE -> pauseTracking(isAuto = false)
             ACTION_RESUME -> resumeTracking()
@@ -144,9 +157,13 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         return START_STICKY
     }
 
-    private fun startTracking(type: ActivityType, isIndoor: Boolean) {
+    private fun startTracking(type: ActivityType, isIndoor: Boolean, preset: IntervalPreset?) {
         currentType = type
         indoorMode = isIndoor
+        activePreset = preset
+        intervalStepIdx = 0
+        intervalRemainingSec = preset?.steps?.firstOrNull()?.durationSec ?: 0
+
         kalman.reset()
         elevation.reset()
         rollingSpeeds.clear()
@@ -169,8 +186,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         bestPaceSec = Double.MAX_VALUE
         autoPauseStreak = 0
 
-        // Seed map center immediately with real last-known OS location if available
         val lastKnown = readLastKnownLocation()
+        val firstStep = preset?.steps?.firstOrNull()
         TrackingStateHolder.update {
             it.copy(
                 status = TrackingStatus.TRACKING,
@@ -193,11 +210,19 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 currentLat = lastKnown?.latitude ?: it.currentLat,
                 currentLon = lastKnown?.longitude ?: it.currentLon,
                 routePoints = emptyList(),
-                splits = emptyList()
+                splits = emptyList(),
+                gpsConfidencePct = 0,
+                rejectedSpikes = 0,
+                activeIntervalPresetId = preset?.id,
+                intervalStepIndex = 0,
+                intervalTotalSteps = preset?.steps?.size ?: 0,
+                intervalRemainingSec = intervalRemainingSec,
+                intervalLabelEn = firstStep?.labelEn ?: "",
+                intervalLabelFa = firstStep?.labelFa ?: "",
+                intervalPhaseType = firstStep?.type
             )
         }
 
-        // Promote to foreground IMMEDIATELY to comply strictly with Android 12-15 FGS limits
         acquireWakeLock()
         promoteToForeground()
 
@@ -207,7 +232,15 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             startGnssMonitor()
         }
         startTicker()
-        speak(if (prefs.current.isFa) "تمرین شروع شد. موفق باشید!" else "${currentType.labelEn} started. Let's go!")
+
+        val startMsg = if (preset != null) {
+            if (prefs.current.isFa) "${preset.titleFa} شروع شد. ${firstStep?.labelFa ?: ""}"
+            else "${preset.titleEn} started. ${firstStep?.labelEn ?: ""}!"
+        } else {
+            if (prefs.current.isFa) "تمرین شروع شد. موفق باشید!"
+            else "${currentType.labelEn} started. Let's go!"
+        }
+        speak(startMsg)
     }
 
     @SuppressLint("MissingPermission")
@@ -227,9 +260,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private fun promoteToForeground() {
         val notif = buildTrackingNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !indoorMode) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             } else 0
             ServiceCompat.startForeground(this, NOTIF_ID_TRACKING, notif, fgsType)
@@ -308,6 +339,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 elapsedMs += dt
                 if (status == TrackingStatus.TRACKING) {
                     movingMs += dt
+                    tickIntervalPhase()
                     val secSinceMove = (now - lastMovementTimeMs) / 1000L
                     if (!indoorMode && prefs.current.autoPauseEnabled && secSinceMove >= 10L && totalDistanceM > 35.0) {
                         autoPauseStreak++
@@ -322,29 +354,69 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         }
     }
 
+    private fun tickIntervalPhase() {
+        val preset = activePreset ?: return
+        if (intervalStepIdx >= preset.steps.size) return
+        intervalRemainingSec--
+        if (intervalRemainingSec <= 0) {
+            intervalStepIdx++
+            if (intervalStepIdx >= preset.steps.size) {
+                vibrateSplit()
+                speak(if (prefs.current.isFa) "تمرین اینتروال با موفقیت کامل شد! آفرین!" else "Interval workout complete! Great job!")
+                intervalRemainingSec = 0
+            } else {
+                val next = preset.steps[intervalStepIdx]
+                intervalRemainingSec = next.durationSec
+                vibrateSplit()
+                speak(if (prefs.current.isFa) next.labelFa else next.labelEn)
+            }
+        } else if (intervalRemainingSec == 3) {
+            vibrateShort()
+        }
+    }
+
     override fun onLocationChanged(location: Location) {
         val status = TrackingStateHolder.state.value.status
         if (status == TrackingStatus.PAUSED || indoorMode) return
 
-        // Always update visible GPS center on reasonable fix so real map centers on user quickly
         if (location.accuracy <= 65f) {
             TrackingStateHolder.update {
-                it.copy(hasGpsFix = true, currentLat = location.latitude, currentLon = location.longitude, gpsAccuracyM = location.accuracy)
+                it.copy(
+                    hasGpsFix = true,
+                    currentLat = location.latitude,
+                    currentLon = location.longitude,
+                    gpsAccuracyM = location.accuracy
+                )
             }
         }
+
+        val speedAcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeedAccuracy()) {
+            location.speedAccuracyMetersPerSecond
+        } else 0f
 
         val profile = prefs.current.gpsProfile
         val fix = kalman.process(
             lat = location.latitude,
             lon = location.longitude,
             accuracyM = location.accuracy,
-            reportedSpeedMps = location.speed,
+            reportedSpeedMps = if (location.hasSpeed()) location.speed else 0f,
             timestampMs = location.time.takeIf { it > 0L } ?: System.currentTimeMillis(),
             maxAccuracyM = profile.maxAccuracyM,
-            maxRealisticSpeedMps = currentType.maxRealisticSpeedMps
+            maxRealisticSpeedMps = currentType.maxRealisticSpeedMps,
+            speedAccuracyMps = speedAcc,
+            imuMotionScale = imuMotionScale,
+            imuStationary = imuStationary
         )
 
-        if (!fix.accepted) return
+        if (!fix.accepted) {
+            TrackingStateHolder.update {
+                it.copy(
+                    gpsConfidencePct = kalman.lastConfidencePct,
+                    rejectedSpikes = kalman.rejectedSpikes
+                )
+            }
+            return
+        }
 
         if (status == TrackingStatus.AUTO_PAUSED && fix.speedMps >= currentType.minMoveSpeedMps) {
             resumeTracking()
@@ -473,11 +545,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         val unit = prefs.current.unitSystem
         val paceSpoken = FormatUtils.formatPace(segPace, unit).replace(":", " minutes ")
         speak(
-            if (prefs.current.isFa) {
-                "دور شماره ${split.index} کامل شد."
-            } else {
-                "Split ${split.index} complete. Pace $paceSpoken seconds per ${if (unit.isImperial) "mile" else "kilometer"}."
-            }
+            if (prefs.current.isFa) "دور شماره ${split.index} کامل شد."
+            else "Split ${split.index} complete. Pace $paceSpoken seconds per ${if (unit.isImperial) "mile" else "kilometer"}."
         )
     }
 
@@ -539,6 +608,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         val curPace = if (rollingAvgSpeed > 0.35) (1000.0 / rollingAvgSpeed).coerceIn(90.0, 2400.0) else 0.0
         val stride = if (totalSteps > 10) totalDistanceM / totalSteps else 0.0
         val isPrPace = curPace in 150.0..340.0 && totalDistanceM >= 300.0
+        val curStep = activePreset?.steps?.getOrNull(intervalStepIdx)
 
         TrackingStateHolder.update {
             it.copy(
@@ -563,7 +633,14 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 currentLon = lon,
                 routePoints = routePoints.toList(),
                 splits = splits.toList(),
-                isPrPace = isPrPace
+                isPrPace = isPrPace,
+                gpsConfidencePct = kalman.lastConfidencePct,
+                rejectedSpikes = kalman.rejectedSpikes,
+                intervalStepIndex = intervalStepIdx.coerceAtMost((activePreset?.steps?.size ?: 1) - 1),
+                intervalRemainingSec = intervalRemainingSec,
+                intervalLabelEn = curStep?.labelEn ?: "",
+                intervalLabelFa = curStep?.labelFa ?: "",
+                intervalPhaseType = curStep?.type
             )
         }
     }
@@ -595,8 +672,13 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val intervalInfo = if (activePreset != null && intervalStepIdx < (activePreset?.steps?.size ?: 0)) {
+            val lbl = if (isFa) st.intervalLabelFa else st.intervalLabelEn
+            " • $lbl (${intervalRemainingSec}s)"
+        } else ""
+
         val title = "${st.activityType.label(isFa)} • ${FormatUtils.formatDistanceWithUnit(st.distanceMeters, unit)}" +
-            if (isPaused) (if (isFa) " (متوقف)" else " (Paused)") else ""
+            if (isPaused) (if (isFa) " (متوقف)" else " (Paused)") else intervalInfo
         val text = "${FormatUtils.formatDuration(st.movingDurationMs)}  •  ${FormatUtils.formatPaceWithUnit(st.avgPaceSecPerKm, unit)}  •  ${FormatUtils.formatCalories(st.caloriesKcal)}"
 
         return NotificationCompat.Builder(this, NotificationChannels.TRACKING)
@@ -620,15 +702,24 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     private fun vibrateSplit() {
         runCatching {
-            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            }
+            val vib = getVibrator()
             vib.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 160), -1))
         }
     }
+
+    private fun vibrateShort() {
+        runCatching {
+            getVibrator().vibrate(VibrationEffect.createOneShot(55, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    private fun getVibrator(): Vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
 
     private fun speak(text: String) {
         if (!prefs.current.audioCoachEnabled || !ttsReady) return
@@ -674,15 +765,17 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         const val ACTION_STOP = "com.rsrunning.app.ACTION_STOP"
         const val EXTRA_ACTIVITY_TYPE = "extra_activity_type"
         const val EXTRA_INDOOR_MODE = "extra_indoor_mode"
+        const val EXTRA_INTERVAL_PRESET_ID = "extra_interval_preset_id"
 
         private const val NOTIF_ID_TRACKING = 2001
         private const val NOTIF_ID_SPLIT = 2100
 
-        fun start(context: Context, type: ActivityType, indoorMode: Boolean) {
+        fun start(context: Context, type: ActivityType, indoorMode: Boolean, presetId: String? = null) {
             val intent = Intent(context, TrackingForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ACTIVITY_TYPE, type.id)
                 putExtra(EXTRA_INDOOR_MODE, indoorMode)
+                if (!presetId.isNullOrBlank()) putExtra(EXTRA_INTERVAL_PRESET_ID, presetId)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

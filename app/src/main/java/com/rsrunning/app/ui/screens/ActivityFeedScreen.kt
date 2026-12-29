@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Share
@@ -73,6 +74,7 @@ fun ActivityFeedScreen(
     onShareCard: (ActivityEntity) -> Unit,
     onExportGpx: (ActivityEntity) -> Unit,
     onDelete: (Long) -> Unit,
+    onImportGpx: () -> Unit,
     onExportBackup: () -> Unit
 ) {
     val p = LocalRsPalette.current
@@ -98,7 +100,10 @@ fun ActivityFeedScreen(
             ) {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
                 Text(L.activityFeed(isFa), style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp), color = p.textPrimary)
-                GlassIconButton(Icons.Rounded.IosShare, L.backupJson(isFa), onExportBackup)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassIconButton(Icons.Rounded.FileOpen, if (isFa) "ورود GPX" else "Import GPX", onImportGpx, size = 40.dp)
+                    GlassIconButton(Icons.Rounded.IosShare, L.backupJson(isFa), onExportBackup, size = 40.dp)
+                }
             }
         }
 

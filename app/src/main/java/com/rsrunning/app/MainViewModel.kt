@@ -14,19 +14,25 @@ import com.rsrunning.app.data.UserSettings
 import com.rsrunning.app.domain.Achievement
 import com.rsrunning.app.domain.ActivityType
 import com.rsrunning.app.domain.DashboardStats
+import com.rsrunning.app.domain.IntervalPreset
 import com.rsrunning.app.domain.LiveTrackingState
+import com.rsrunning.app.domain.TrainingCoachEngine
+import com.rsrunning.app.domain.TrainingLoadReport
 import com.rsrunning.app.service.ReminderReceiver
 import com.rsrunning.app.service.TrackingForegroundService
 import com.rsrunning.app.tracking.MetricsCalculator
+import com.rsrunning.app.tracking.RouteSimplifier
 import com.rsrunning.app.tracking.TrackingStateHolder
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
+import com.rsrunning.app.util.GpxImporter
 import com.rsrunning.app.util.SummaryCardGenerator
 import com.rsrunning.app.widget.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -73,6 +79,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         stats
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardStats())
 
+    val trainingLoad: StateFlow<TrainingLoadReport> = activities
+        .map { TrainingCoachEngine.analyze(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrainingLoadReport())
+
     val achievements: StateFlow<List<Achievement>> = combine(activities, dashboardStats) { list, stats ->
         MetricsCalculator.evaluateAchievements(list, stats)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -95,7 +105,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startWorkout(type: ActivityType, indoorMode: Boolean = prefs.current.indoorSensorMode) {
-        TrackingForegroundService.start(app, type, indoorMode)
+        TrackingForegroundService.start(app, type, indoorMode, null)
+    }
+
+    fun startIntervalWorkout(preset: IntervalPreset) {
+        TrackingForegroundService.start(app, preset.activityType, prefs.current.indoorSensorMode, preset.id)
+    }
+
+    fun importGpxUri(uri: android.net.Uri, onImported: (Long?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val parsed = runCatching { GpxImporter.parseFromUri(app, uri, prefs.current.weightKg) }.getOrNull()
+            if (parsed == null) {
+                launch(Dispatchers.Main) { onImported(null) }
+                return@launch
+            }
+            val id = db.activityDao().insert(parsed.activity)
+            if (parsed.points.isNotEmpty()) {
+                db.activityDao().insertTrackPoints(parsed.points.map { it.copy(activityId = id) })
+            }
+            launch(Dispatchers.Main) { onImported(id) }
+        }
     }
 
     fun pauseWorkout() = TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_PAUSE)
@@ -205,7 +234,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     effortRating = effortRating,
                     isPersonalRecord = isPr,
                     isSample = false,
-                    routeJson = FormatUtils.encodeRoute(st.routePoints)
+                    routeJson = FormatUtils.encodeRoute(RouteSimplifier.simplify(st.routePoints, 3.5))
                 )
             )
 

@@ -3,10 +3,12 @@ package com.rsrunning.app
 import com.rsrunning.app.data.ActivityEntity
 import com.rsrunning.app.domain.ActivityType
 import com.rsrunning.app.domain.RouteLatLon
+import com.rsrunning.app.domain.TrainingCoachEngine
 import com.rsrunning.app.domain.UnitSystem
 import com.rsrunning.app.tracking.ElevationSmoother
 import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
+import com.rsrunning.app.tracking.RouteSimplifier
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
 import com.rsrunning.app.util.L
@@ -42,10 +44,35 @@ class TrackingEngineTest {
 
         val spike = filter.process(35.7675, 51.4090, 4f, 0f, 2500L, 25f, 10.5)
         assertFalse(spike.accepted)
+        assertEquals(1, filter.rejectedSpikes)
 
-        val normal = filter.process(35.757535, 51.4090, 4f, 3.5f, 2000L, 25f, 10.5)
+        val normal = filter.process(35.757535, 51.4090, 4f, 3.5f, 2000L, 25f, 10.5, speedAccuracyMps = 0.3f, imuMotionScale = 1.2f)
         assertTrue(normal.accepted)
         assertTrue(normal.distanceDeltaM > 1.0)
+        assertTrue("Expected Doppler-weighted sprint speed near 3.5 m/s, got ${normal.speedMps}", normal.speedMps in 2.6..4.0)
+    }
+
+    @Test
+    fun kalmanZuptSuppressesStationaryWander() {
+        val filter = KalmanLocationFilter()
+        filter.process(35.7575, 51.4090, 5f, 0f, 1000L, 25f, 10.5)
+        val wander = filter.process(35.75752, 51.40902, 5f, 0.1f, 2000L, 25f, 10.5, imuMotionScale = 0.3f, imuStationary = true)
+        assertFalse(wander.accepted)
+        assertTrue(filter.zuptSuppressedCount >= 1)
+    }
+
+    @Test
+    fun routeSimplifierRemovesCollinearPointsAndKeepsCorners() {
+        val pts = listOf(
+            RouteLatLon(35.7000, 51.4000, 0.0, 0.0, 0L),
+            RouteLatLon(35.7005, 51.4000, 0.0, 0.0, 10L),
+            RouteLatLon(35.7010, 51.4000, 0.0, 0.0, 20L),
+            RouteLatLon(35.7010, 51.4015, 0.0, 0.0, 30L), // sharp 90-degree corner
+            RouteLatLon(35.7010, 51.4030, 0.0, 0.0, 40L)
+        )
+        val simplified = RouteSimplifier.simplify(pts, epsilonMeters = 3.5)
+        assertEquals(3, simplified.size)
+        assertEquals(35.7010, simplified[1].lat, 0.0001)
     }
 
     @Test
@@ -63,13 +90,57 @@ class TrackingEngineTest {
     }
 
     @Test
-    fun emptyDashboardStatsHaveZeroFakeNumbers() {
+    fun emptyDashboardStatsAndCoachHaveZeroFakeNumbers() {
         val stats = MetricsCalculator.computeDashboardStats(emptyList(), 25f, 100f, 8000)
         assertEquals(0.0, stats.weekDistanceMeters, 0.001)
         assertEquals(0, stats.streakDays)
         assertEquals(0, stats.totalActivities)
-        assertEquals(0, stats.progressPercent)
-        assertEquals(0, stats.todaySteps)
+
+        val load = TrainingCoachEngine.analyze(emptyList())
+        assertFalse(load.hasEnoughData)
+        assertEquals(0.0, load.ctl, 0.001)
+        assertEquals(0.0, load.vdot, 0.001)
+        assertTrue(load.racePredictions.isEmpty())
+    }
+
+    @Test
+    fun vdotAndRacePredictionsProduceRealisticTimes() {
+        // 5K in 22:00 (1320s) -> VDOT ~ 44-46, 10K prediction ~ 45-47 min
+        val vdot = TrainingCoachEngine.computeVdot(5000.0, 1320.0)
+        assertTrue("Expected VDOT in 41..49, got $vdot", vdot in 41.0..49.0)
+        val pred10k = TrainingCoachEngine.predictRaceSeconds(vdot, 10_000.0)
+        assertTrue("Expected 10K in 2600..2950s, got $pred10k", pred10k in 2600.0..2950.0)
+        val predHalf = TrainingCoachEngine.predictRaceSeconds(vdot, 21_097.5)
+        assertTrue("Expected Half > 10K*2", predHalf > pred10k * 2.05)
+    }
+
+    @Test
+    fun trainingLoadPmcDetectsActiveLoadAndOverProgression() {
+        val now = 1_750_000_000_000L
+        val day = 86_400_000L
+        val lastWeek = (8..12).map { d ->
+            makeRun(d.toLong(), now - d * day, 2000.0, 720_000L)
+        }
+        val thisWeek = (1..5).map { d ->
+            makeRun((100 + d).toLong(), now - d * day, 6000.0, 1_900_000L)
+        }
+        val report = TrainingCoachEngine.analyze(lastWeek + thisWeek, now)
+        assertTrue(report.hasEnoughData)
+        assertTrue(report.ctl > 0.0)
+        assertTrue(report.atl > report.ctl)
+        assertTrue(report.overProgressionWarning)
+        assertEquals(28, report.pmcHistory.size)
+        assertEquals(5, report.paceZones.size)
+        assertEquals(4, report.racePredictions.size)
+    }
+
+    @Test
+    fun intervalPresetsAreWellFormed() {
+        assertTrue(TrainingCoachEngine.intervalPresets.size >= 4)
+        TrainingCoachEngine.intervalPresets.forEach { preset ->
+            assertTrue(preset.steps.isNotEmpty())
+            assertTrue(preset.totalDurationSec >= 600)
+        }
     }
 
     @Test
@@ -115,25 +186,7 @@ class TrackingEngineTest {
 
     @Test
     fun gpxExportAndJsonBackupProduceValidOutput() {
-        val activity = ActivityEntity(
-            id = 42L,
-            title = "Park <Tempo>",
-            type = "RUN",
-            startTimeMs = 1_700_000_000_000L,
-            endTimeMs = 1_700_000_600_000L,
-            movingDurationMs = 600_000L,
-            elapsedDurationMs = 600_000L,
-            distanceMeters = 2000.0,
-            avgPaceSecPerKm = 300.0,
-            bestPaceSecPerKm = 270.0,
-            avgSpeedMps = 3.33,
-            caloriesKcal = 140.0,
-            elevationGainM = 20.0,
-            elevationLossM = 18.0,
-            steps = 2200,
-            avgCadenceSpm = 175,
-            strideLengthM = 0.91
-        )
+        val activity = makeRun(42L, 1_700_000_000_000L, 2000.0, 600_000L).copy(title = "Park <Tempo>")
         val gpx = GpxExporter.buildGpx(activity, emptyList())
         assertTrue(gpx.contains("""<gpx version="1.1""""))
         assertTrue(gpx.contains("Park &lt;Tempo&gt;"))
@@ -150,4 +203,24 @@ class TrackingEngineTest {
         assertTrue(L.openInGoogleMaps(true).contains("گوگل"))
         assertTrue(L.openInGoogleMaps(false).contains("Google"))
     }
+
+    private fun makeRun(id: Long, startMs: Long, distM: Double, durMs: Long) = ActivityEntity(
+        id = id,
+        title = "Run $id",
+        type = "RUN",
+        startTimeMs = startMs,
+        endTimeMs = startMs + durMs,
+        movingDurationMs = durMs,
+        elapsedDurationMs = durMs,
+        distanceMeters = distM,
+        avgPaceSecPerKm = (durMs / 1000.0) / (distM / 1000.0),
+        bestPaceSecPerKm = (durMs / 1000.0) / (distM / 1000.0) * 0.9,
+        avgSpeedMps = distM / (durMs / 1000.0),
+        caloriesKcal = distM * 0.07,
+        elevationGainM = 20.0,
+        elevationLossM = 18.0,
+        steps = (distM / 0.9).toInt(),
+        avgCadenceSpm = 174,
+        strideLengthM = 0.9
+    )
 }

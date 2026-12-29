@@ -132,7 +132,16 @@ data class LiveTrackingState(
     val routePoints: List<RouteLatLon> = emptyList(),
     val splits: List<LiveSplit> = emptyList(),
     val isPrPace: Boolean = false,
-    val weatherTempC: Int? = null
+    val weatherTempC: Int? = null,
+    val gpsConfidencePct: Int = 0,
+    val rejectedSpikes: Int = 0,
+    val activeIntervalPresetId: String? = null,
+    val intervalStepIndex: Int = 0,
+    val intervalTotalSteps: Int = 0,
+    val intervalRemainingSec: Int = 0,
+    val intervalLabelEn: String = "",
+    val intervalLabelFa: String = "",
+    val intervalPhaseType: IntervalPhaseType? = null
 )
 
 data class Achievement(
