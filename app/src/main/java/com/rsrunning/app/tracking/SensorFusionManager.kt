@@ -10,7 +10,9 @@ import kotlin.math.sqrt
 
 /**
  * Hardware-adaptive Sensor Fusion Manager combining:
- * - Hardware TYPE_STEP_DETECTOR / TYPE_STEP_COUNTER (with accelerometer peak fallback)
+ * - Hardware TYPE_STEP_COUNTER (preferred: ultra-accurate dedicated low-power coprocessor)
+ *   with TYPE_STEP_DETECTOR fallback ONLY when counter is absent
+ * - Scientific multi-stage AccurateStepDetector (IMU fallback when no hardware step chip exists)
  * - Barometric pressure altitude (when available)
  * - Real-time IMU motion variance stream powering Adaptive Kalman Q-scaling & ZUPT
  */
@@ -18,26 +20,30 @@ class SensorFusionManager(
     context: Context,
     private val onStepDelta: (steps: Int, cadenceSpm: Int) -> Unit,
     private val onBaroAltitude: (altitudeM: Double) -> Unit,
-    private val onImuMotion: (motionScale: Float, isStationary: Boolean) -> Unit = { _, _ -> }
+    private val onImuMotion: (motionScale: Float, isStationary: Boolean) -> Unit = { _, _ -> },
+    sensitivity: StepSensitivity = StepSensitivity.BALANCED
 ) : SensorEventListener {
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val stepDetector: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
     private val stepCounter: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+    private val stepDetector: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
     private val accelerometer: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val barometer: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)
 
+    private val accurateDetector = AccurateStepDetector(sensitivity)
     private var active = false
     private var initialCounterValue: Float? = null
     private var lastCounterSteps = 0
-    private val stepTimestampsMs = ArrayDeque<Long>()
+    private val stepTimestampsMs = ArrayDeque<Long>(20)
 
-    // Accelerometer fallback + IMU energy variance state
+    // IMU energy variance state for adaptive Kalman
     private var gravityFiltered = 9.81f
-    private var lastAccelMag = 9.81f
-    private var lastPeakTimeMs = 0L
-    private val energyWindow = ArrayDeque<Float>()
+    private val energyWindow = ArrayDeque<Float>(24)
     private var lastImuEmitMs = 0L
-    private val hasHardwareSteps = stepDetector != null || stepCounter != null
+    private val hasHardwareSteps = stepCounter != null || stepDetector != null
+
+    fun setSensitivity(sensitivity: StepSensitivity) {
+        accurateDetector.setSensitivity(sensitivity)
+    }
 
     fun start() {
         if (active) return
@@ -46,12 +52,12 @@ class SensorFusionManager(
         lastCounterSteps = 0
         stepTimestampsMs.clear()
         energyWindow.clear()
+        accurateDetector.reset()
 
         when {
-            stepDetector != null -> sensorManager.registerListener(this, stepDetector, SensorManager.SENSOR_DELAY_FASTEST)
-            stepCounter != null -> sensorManager.registerListener(this, stepCounter, SensorManager.SENSOR_DELAY_NORMAL)
+            stepCounter != null -> sensorManager.registerListener(this, stepCounter, SensorManager.SENSOR_DELAY_UI)
+            stepDetector != null -> sensorManager.registerListener(this, stepDetector, SensorManager.SENSOR_DELAY_UI)
         }
-        // Always observe accelerometer at low-overhead rate for IMU-assisted Kalman & ZUPT
         accelerometer?.let {
             val rate = if (hasHardwareSteps) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_GAME
             sensorManager.registerListener(this, it, rate)
@@ -70,15 +76,27 @@ class SensorFusionManager(
     override fun onSensorChanged(event: SensorEvent) {
         val now = System.currentTimeMillis()
         when (event.sensor.type) {
-            Sensor.TYPE_STEP_DETECTOR -> registerStep(now, 1)
             Sensor.TYPE_STEP_COUNTER -> {
                 val total = event.values[0]
-                if (initialCounterValue == null) initialCounterValue = total
+                if (initialCounterValue == null) {
+                    initialCounterValue = total
+                    return
+                }
                 val deltaTotal = (total - (initialCounterValue ?: total)).toInt()
-                val diff = (deltaTotal - lastCounterSteps).coerceAtLeast(0)
-                if (diff > 0) {
+                val diff = deltaTotal - lastCounterSteps
+                // Guard against unrealistic bursts (> 12 steps in one batch)
+                if (diff in 1..20) {
                     lastCounterSteps = deltaTotal
-                    registerStep(now, diff)
+                    registerHardwareStep(now, diff)
+                } else if (diff < 0) {
+                    // Hardware counter reset (rare reboot/flush)
+                    initialCounterValue = total
+                    lastCounterSteps = 0
+                }
+            }
+            Sensor.TYPE_STEP_DETECTOR -> {
+                if (stepCounter == null) {
+                    registerHardwareStep(now, 1)
                 }
             }
             Sensor.TYPE_ACCELEROMETER -> {
@@ -96,7 +114,6 @@ class SensorFusionManager(
                 if (now - lastImuEmitMs >= 350L && energyWindow.size >= 4) {
                     lastImuEmitMs = now
                     val avgEnergy = energyWindow.average().toFloat()
-                    // Stationary < 0.28 m/s², walking ~0.9-2.2, running ~3.0-6.5+
                     val isStationary = avgEnergy < 0.30f
                     val scale = when {
                         isStationary -> 0.30f
@@ -107,13 +124,11 @@ class SensorFusionManager(
                     onImuMotion(scale, isStationary)
                 }
 
-                // Fallback peak step detection only when device lacks hardware step sensors
+                // Multi-stage scientific fallback when phone lacks dedicated hardware step chip
                 if (!hasHardwareSteps) {
-                    val delta = mag - lastAccelMag
-                    lastAccelMag = lastAccelMag * 0.7f + mag * 0.3f
-                    if (delta > 2.8f && now - lastPeakTimeMs > 280L) {
-                        lastPeakTimeMs = now
-                        registerStep(now, 1)
+                    val confirmed = accurateDetector.processSample(x, y, z, now)
+                    if (confirmed > 0) {
+                        onStepDelta(confirmed, accurateDetector.currentCadenceSpm)
                     }
                 }
             }
@@ -127,8 +142,8 @@ class SensorFusionManager(
         }
     }
 
-    private fun registerStep(nowMs: Long, count: Int) {
-        repeat(count.coerceAtMost(5)) { stepTimestampsMs.addLast(nowMs) }
+    private fun registerHardwareStep(nowMs: Long, count: Int) {
+        repeat(count.coerceAtMost(8)) { stepTimestampsMs.addLast(nowMs) }
         while (stepTimestampsMs.isNotEmpty() && nowMs - stepTimestampsMs.first() > 15_000L) {
             stepTimestampsMs.removeFirst()
         }
@@ -136,7 +151,7 @@ class SensorFusionManager(
             ((nowMs - stepTimestampsMs.first()) / 1000.0).coerceAtLeast(1.0)
         } else 1.0
         val cadence = if (stepTimestampsMs.size >= 3) {
-            ((stepTimestampsMs.size / windowSec) * 60.0).toInt().coerceIn(40, 230)
+            ((stepTimestampsMs.size / windowSec) * 60.0).toInt().coerceIn(40, 225)
         } else 0
         onStepDelta(count, cadence)
     }

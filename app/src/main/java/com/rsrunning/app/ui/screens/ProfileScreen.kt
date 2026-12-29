@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.IosShare
@@ -82,7 +84,8 @@ fun ProfileScreen(
     onAddGear: (name: String, brand: String, maxKm: Double) -> Unit,
     onDeleteGear: (Long) -> Unit,
     onExportJson: () -> Unit,
-    onResetAllData: () -> Unit
+    onResetAllData: () -> Unit,
+    onOpenPedometer: () -> Unit
 ) {
     val p = LocalRsPalette.current
     val isFa = settings.isFa
@@ -238,8 +241,33 @@ fun ProfileScreen(
                 SettingChipRow(L.units(isFa), listOf("METRIC" to "km", "IMPERIAL" to "mi"), settings.unitSystem.id) { u ->
                     onUpdateSettings { it.copy(unitSystem = UnitSystem.fromId(u)) }
                 }
-                SettingChipRow(L.glassTheme(isFa), GlassTheme.entries.map { it.id to it.label(isFa).substringBefore(" ") }, settings.glassTheme.id) { t ->
-                    onUpdateSettings { it.copy(glassTheme = GlassTheme.fromId(t)) }
+                // 2x2 grid so all 4 Liquid Glass theme wallpapers display full titles cleanly
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(L.glassTheme(isFa), style = MaterialTheme.typography.labelMedium, color = p.textSecondary)
+                    GlassTheme.entries.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { theme ->
+                                val active = theme == settings.glassTheme
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (active) p.obsidian else Color.White.copy(alpha = 0.10f))
+                                        .border(1.dp, if (active) p.accentGold.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                        .clickable { onUpdateSettings { it.copy(glassTheme = theme) } }
+                                        .padding(vertical = 9.dp, horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        theme.label(isFa),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Normal),
+                                        color = if (active) p.accentGold else p.textPrimary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 SettingChipRow(L.mapStyle(isFa), MapStyle.entries.map { it.id to it.label(isFa).substringBefore(" ") }, settings.mapStyle.id) { m ->
                     onUpdateSettings { it.copy(mapStyle = MapStyle.fromId(m)) }
@@ -249,6 +277,26 @@ fun ProfileScreen(
                 }
                 SettingChipRow(L.perfMode(isFa), PerfMode.entries.map { it.id to it.id.lowercase().replaceFirstChar(Char::uppercase) }, settings.perfMode.id) { pm ->
                     onUpdateSettings { it.copy(perfMode = PerfMode.fromId(pm)) }
+                }
+
+                // Direct shortcut to calibrated Smart Pedometer screen
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, p.accentGold.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                        .clickable { onOpenPedometer() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, null, tint = p.accentGold, modifier = Modifier.size(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(if (isFa) "قدم‌شمار دقیق و کالیبراسیون" else "Smart Pedometer & Calibration", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = p.textPrimary)
+                        Text(if (isFa) "ضد لرزش • طول گام • گزارش ۷ روزه" else "Anti-shake • Stride length • 7-day history", style = MaterialTheme.typography.labelSmall, color = p.textMuted)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, null, tint = p.textSecondary, modifier = Modifier.size(18.dp))
                 }
 
                 SettingSwitchRow(if (isFa) "توقف خودکار (Auto-Pause)" else "Auto-Pause", settings.autoPauseEnabled) { v -> onUpdateSettings { it.copy(autoPauseEnabled = v) } }

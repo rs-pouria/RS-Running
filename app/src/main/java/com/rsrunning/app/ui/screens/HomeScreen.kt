@@ -76,11 +76,13 @@ import com.rsrunning.app.ui.components.WeeklySparkBarChart
 import com.rsrunning.app.ui.components.activityIcon
 import com.rsrunning.app.ui.theme.LocalRsPalette
 import com.rsrunning.app.ui.theme.VazirmatnFamily
+import com.rsrunning.app.ui.theme.glassShimmer
 import com.rsrunning.app.ui.theme.headlineAccentStyle
 import com.rsrunning.app.ui.theme.liquidGlass
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.L
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -94,6 +96,7 @@ fun HomeScreen(
     onOpenActivityFeed: () -> Unit,
     onOpenActivityDetail: (Long) -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenPedometer: () -> Unit,
     onMarkNotificationsRead: () -> Unit
 ) {
     val p = LocalRsPalette.current
@@ -276,6 +279,71 @@ fun HomeScreen(
             }
         }
 
+        // Live Smart Pedometer Banner (one tap to open full calibrated Pedometer)
+        item {
+            val stepGoal = stats.dailyStepsGoal.coerceAtLeast(1000)
+            val stepFrac = (stats.todaySteps.toFloat() / stepGoal).coerceIn(0f, 1f)
+            val estDistM = stats.todaySteps * settings.calibratedStrideMeters(isRunning = false)
+            val estKcal = (stats.todaySteps * settings.weightKg * 0.00055).toInt()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .liquidGlass(shape = RoundedCornerShape(24.dp), cornerRadius = 24.dp, tintAlphaBoost = 0.04f)
+                    .glassShimmer(durationMs = 6000, intensity = 0.08f)
+                    .clickable { onOpenPedometer() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LiquidProgressRing(
+                    progress = stepFrac,
+                    size = 56.dp,
+                    strokeWidth = 4.5.dp,
+                    activeColor = if (stepFrac >= 1f) p.accentEmerald else p.accentGold
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.DirectionsWalk,
+                        contentDescription = null,
+                        tint = if (stepFrac >= 1f) p.accentEmerald else p.accentGold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isFa) "قدم‌شمار دقیق امروز" else "Today's Smart Pedometer",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = p.textSecondary
+                    )
+                    Text(
+                        text = "\u2066${String.format(Locale.US, "%,d", stats.todaySteps)}\u2069 / \u2066${String.format(Locale.US, "%,d", stepGoal)}\u2069",
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = FontWeight.ExtraBold),
+                        color = p.textPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${FormatUtils.formatDistanceWithUnit(estDistM, unit, 2)}  •  \u2066$estKcal kcal\u2069",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.textMuted,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.obsidian)
+                        .border(1.dp, p.accentGold.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "\u2066${(stepFrac * 100).toInt()}%\u2069",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (stepFrac >= 1f) p.accentEmerald else p.accentGold
+                    )
+                }
+            }
+        }
+
         // Goal Crusher Header
         item {
             Row(
@@ -341,12 +409,12 @@ fun HomeScreen(
                     val stepProg = (stats.todaySteps.toFloat() / stats.dailyStepsGoal).coerceIn(0f, 1f)
                     GoalGlassCard(
                         label = L.todaySteps(isFa),
-                        value = "${stats.todaySteps}",
-                        pill = L.runs(stats.weekRunsCount, isFa),
+                        value = "\u2066${String.format(Locale.US, "%,d", stats.todaySteps)}\u2069",
+                        pill = "${(stepProg * 100).toInt()}%",
                         progress = stepProg,
-                        ringColor = p.textPrimary,
+                        ringColor = p.accentGold,
                         icon = Icons.Rounded.EmojiEvents,
-                        onClick = onOpenProfile
+                        onClick = onOpenPedometer
                     )
                 }
             }

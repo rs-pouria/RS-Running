@@ -2,6 +2,7 @@ package com.rsrunning.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import com.rsrunning.app.data.SplitEntity
 import com.rsrunning.app.domain.TrackingStatus
 import com.rsrunning.app.ui.components.FloatingGlassNavBar
@@ -32,6 +34,7 @@ import com.rsrunning.app.ui.screens.CoachScreen
 import com.rsrunning.app.ui.screens.HomeScreen
 import com.rsrunning.app.ui.screens.LiveTrackScreen
 import com.rsrunning.app.ui.screens.OnboardingScreen
+import com.rsrunning.app.ui.screens.PedometerScreen
 import com.rsrunning.app.ui.screens.ProfileScreen
 import com.rsrunning.app.ui.theme.AtmosphericBackdrop
 import com.rsrunning.app.ui.theme.LocalHazeState
@@ -42,13 +45,12 @@ import dev.chrisbanes.haze.haze
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val openTrackTrigger = mutableStateOf(false)
+    private val openStepsTrigger = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runCatching { enableEdgeToEdge() }
-        if (intent?.action == "com.rsrunning.app.ACTION_OPEN_TRACK") {
-            openTrackTrigger.value = true
-        }
+        handleLaunchAction(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsState()
@@ -61,14 +63,32 @@ class MainActivity : ComponentActivity() {
             val notifications by viewModel.notifications.collectAsState()
             val unread by viewModel.unreadNotifications.collectAsState()
             val liveState by viewModel.liveState.collectAsState()
+            val pedometer by viewModel.pedometerState.collectAsState()
+            val recentDailySteps by viewModel.recentDailySteps.collectAsState()
 
             var currentTab by remember { mutableStateOf(NavTab.HOME) }
             var selectedActivityId by remember { mutableStateOf<Long?>(null) }
+            var showPedometer by remember { mutableStateOf(false) }
             val hazeState = remember { HazeState() }
+
+            val hasActivityPermission = {
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACTIVITY_RECOGNITION
+                    ) == PackageManager.PERMISSION_GRANTED
+            }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions()
-            ) { /* Refreshes live in LiveTrackScreen */ }
+            ) {
+                if (viewModel.prefs.current.onboardingDone &&
+                    viewModel.prefs.current.pedometerEnabled &&
+                    hasActivityPermission()
+                ) {
+                    viewModel.startPedometer()
+                }
+            }
 
             val gpxPickerLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
@@ -107,11 +127,26 @@ class MainActivity : ComponentActivity() {
                 permissionLauncher.launch(perms.toTypedArray())
             }
 
+            LaunchedEffect(settings.onboardingDone, settings.pedometerEnabled) {
+                if (settings.onboardingDone && settings.pedometerEnabled && hasActivityPermission()) {
+                    viewModel.startPedometer()
+                }
+            }
+
             LaunchedEffect(openTrackTrigger.value) {
                 if (openTrackTrigger.value) {
                     currentTab = NavTab.TRACK
                     selectedActivityId = null
+                    showPedometer = false
                     openTrackTrigger.value = false
+                }
+            }
+
+            LaunchedEffect(openStepsTrigger.value) {
+                if (openStepsTrigger.value) {
+                    selectedActivityId = null
+                    showPedometer = true
+                    openStepsTrigger.value = false
                 }
             }
 
@@ -138,6 +173,20 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     requestRuntimePermissions()
+                                }
+                            )
+                        } else if (showPedometer) {
+                            PedometerScreen(
+                                settings = settings,
+                                pedometer = pedometer,
+                                recentDays = recentDailySteps,
+                                onBack = { showPedometer = false },
+                                onTogglePause = viewModel::togglePedometerPause,
+                                onResetToday = viewModel::resetTodaySteps,
+                                onUpdateSettings = viewModel::updateSettings,
+                                onStartService = {
+                                    if (!hasActivityPermission()) requestRuntimePermissions()
+                                    else viewModel.startPedometer()
                                 }
                             )
                         } else {
@@ -185,6 +234,10 @@ class MainActivity : ComponentActivity() {
                                                 onOpenActivityFeed = { currentTab = NavTab.ACTIVITY },
                                                 onOpenActivityDetail = { selectedActivityId = it },
                                                 onOpenProfile = { currentTab = NavTab.PROFILE },
+                                                onOpenPedometer = {
+                                                    if (!hasActivityPermission()) requestRuntimePermissions()
+                                                    showPedometer = true
+                                                },
                                                 onMarkNotificationsRead = viewModel::markAllNotificationsRead
                                             )
                                             NavTab.ACTIVITY -> ActivityFeedScreen(
@@ -241,7 +294,11 @@ class MainActivity : ComponentActivity() {
                                                 onAddGear = viewModel::addGear,
                                                 onDeleteGear = viewModel::deleteGear,
                                                 onExportJson = viewModel::exportAllJson,
-                                                onResetAllData = viewModel::resetAllData
+                                                onResetAllData = viewModel::resetAllData,
+                                                onOpenPedometer = {
+                                                    if (!hasActivityPermission()) requestRuntimePermissions()
+                                                    showPedometer = true
+                                                }
                                             )
                                         }
                                     }
@@ -263,10 +320,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleLaunchAction(intent: Intent?) {
+        when (intent?.action) {
+            "com.rsrunning.app.ACTION_OPEN_TRACK" -> openTrackTrigger.value = true
+            "com.rsrunning.app.ACTION_OPEN_STEPS" -> openStepsTrigger.value = true
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == "com.rsrunning.app.ACTION_OPEN_TRACK") {
-            openTrackTrigger.value = true
-        }
+        handleLaunchAction(intent)
     }
 }

@@ -1,14 +1,17 @@
 package com.rsrunning.app
 
 import com.rsrunning.app.data.ActivityEntity
+import com.rsrunning.app.data.UserSettings
 import com.rsrunning.app.domain.ActivityType
 import com.rsrunning.app.domain.RouteLatLon
 import com.rsrunning.app.domain.TrainingCoachEngine
 import com.rsrunning.app.domain.UnitSystem
+import com.rsrunning.app.tracking.AccurateStepDetector
 import com.rsrunning.app.tracking.ElevationSmoother
 import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
 import com.rsrunning.app.tracking.RouteSimplifier
+import com.rsrunning.app.tracking.StepSensitivity
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
 import com.rsrunning.app.util.L
@@ -16,6 +19,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
 
 class TrackingEngineTest {
 
@@ -202,6 +207,80 @@ class TrackingEngineTest {
         assertTrue(L.noWorkoutsTitle(true) != L.noWorkoutsTitle(false))
         assertTrue(L.openInGoogleMaps(true).contains("گوگل"))
         assertTrue(L.openInGoogleMaps(false).contains("Google"))
+    }
+
+    @Test
+    fun pedometerCountsRhythmicWalkAccuratelyAndComputesCadence() {
+        val detector = AccurateStepDetector(StepSensitivity.BALANCED)
+        var total = 0
+        // Simulate 12 seconds of crisp 2 Hz walking (500ms per step, ~120 spm) at 50 Hz sampling
+        val sampleDtMs = 20L
+        val periodMs = 500.0
+        for (i in 0..600) {
+            val tMs = i * sampleDtMs
+            val az = 9.81f + (2.4f * sin(2.0 * PI * (tMs / periodMs))).toFloat()
+            total += detector.processSample(0f, 0f, az, tMs)
+        }
+        assertTrue("Expected ~22-25 steps in 12s walk, got $total", total in 21..26)
+        assertTrue("Expected cadence near 120 spm, got ${detector.currentCadenceSpm}", detector.currentCadenceSpm in 100..145)
+    }
+
+    @Test
+    fun pedometerRejectsSingleDeskBumpsAndPhonePickups() {
+        val detector = AccurateStepDetector(StepSensitivity.BALANCED)
+        var total = 0
+        // Two isolated shakes 4 seconds apart
+        for (bumpStart in listOf(500L, 4500L)) {
+            for (k in 0..10) {
+                val t = bumpStart + k * 20L
+                val az = 9.81f + if (k in 2..4) 3.8f else 0f
+                total += detector.processSample(0f, 0f, az, t)
+            }
+        }
+        assertEquals("Isolated shakes must produce 0 phantom steps", 0, total)
+        assertTrue(detector.suppressedShakeEvents >= 1)
+    }
+
+    @Test
+    fun pedometerRejectsErraticVehicleVibration() {
+        val detector = AccurateStepDetector(StepSensitivity.BALANCED)
+        var total = 0
+        // High-frequency buzzing (140ms period => impossible human gait)
+        for (i in 0..200) {
+            val tMs = i * 20L
+            val az = 9.81f + (3.2f * sin(2.0 * PI * (tMs / 140.0))).toFloat()
+            total += detector.processSample(0f, 0f, az, tMs)
+        }
+        assertEquals("Erratic high-freq vibration must produce 0 steps", 0, total)
+        assertTrue(detector.suppressedShakeEvents >= 1)
+    }
+
+    @Test
+    fun pedometerStrictModeIgnoresGentleMotionWhileSensitiveAccepts() {
+        val strict = AccurateStepDetector(StepSensitivity.STRICT)
+        val sensitive = AccurateStepDetector(StepSensitivity.SENSITIVE)
+        var strictTotal = 0
+        var sensitiveTotal = 0
+        // Gentle walk with ~0.85 m/s2 amplitude (passes SENSITIVE, rejected by STRICT)
+        for (i in 0..450) {
+            val tMs = i * 20L
+            val az = 9.81f + (0.95f * sin(2.0 * PI * (tMs / 550.0))).toFloat()
+            strictTotal += strict.processSample(0f, 0f, az, tMs)
+            sensitiveTotal += sensitive.processSample(0f, 0f, az, tMs)
+        }
+        assertEquals(0, strictTotal)
+        assertTrue("Expected sensitive mode to count gentle walk, got $sensitiveTotal", sensitiveTotal >= 10)
+    }
+
+    @Test
+    fun userSettingsCalibratedStrideScalesProperly() {
+        val base = UserSettings(heightCm = 180, strideCalibrationFactor = 1.0f)
+        val shorter = UserSettings(heightCm = 180, strideCalibrationFactor = 0.85f)
+        val longer = UserSettings(heightCm = 180, strideCalibrationFactor = 1.20f)
+        assertTrue(base.calibratedStrideMeters(false) in 0.72..0.77)
+        assertTrue(base.calibratedStrideMeters(true) > base.calibratedStrideMeters(false))
+        assertTrue(shorter.calibratedStrideMeters(false) < base.calibratedStrideMeters(false))
+        assertTrue(longer.calibratedStrideMeters(false) > base.calibratedStrideMeters(false))
     }
 
     private fun makeRun(id: Long, startMs: Long, distM: Double, durMs: Long) = ActivityEntity(

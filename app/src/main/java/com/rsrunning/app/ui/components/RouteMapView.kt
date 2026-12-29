@@ -80,6 +80,12 @@ fun createThemeMapFilter(glassTheme: GlassTheme): ColorMatrixColorFilter {
             0f, 0f, 0.68f, 0f, 74f,
             0f, 0f, 0f, 1f, 0f
         )
+        GlassTheme.CARBON_GOLD -> floatArrayOf(
+            0.46f, 0f, 0f, 0f, 24f,
+            0f, 0.42f, 0f, 0f, 20f,
+            0f, 0f, 0.34f, 0f, 12f,
+            0f, 0f, 0f, 1f, 0f
+        )
     }
     val matrix = ColorMatrix(invert)
     matrix.postConcat(desat)

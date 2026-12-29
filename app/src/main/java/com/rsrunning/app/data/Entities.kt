@@ -119,3 +119,15 @@ data class AppNotificationEntity(
     val type: String,
     val read: Boolean = false
 )
+
+@Entity(tableName = "daily_steps")
+data class DailyStepsEntity(
+    @PrimaryKey val dateKey: String, // YYYY-MM-DD
+    val steps: Int = 0,
+    val distanceMeters: Double = 0.0,
+    val caloriesKcal: Double = 0.0,
+    val activeSeconds: Int = 0,
+    val goalSteps: Int = 8000,
+    val sensorSource: String = "IMU",
+    val updatedAtMs: Long = System.currentTimeMillis()
+)

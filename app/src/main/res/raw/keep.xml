@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@mipmap/*,@font/*,@color/ic_launcher_background,@drawable/brand_logo,@drawable/widget_*,@drawable/ic_notif_run,@layout/widget_*,@xml/*" />
+    tools:keep="@mipmap/*,@font/*,@color/ic_launcher_background,@drawable/brand_logo,@drawable/bg_*,@drawable/widget_*,@drawable/ic_notif_run,@raw/chime_*,@layout/widget_*,@xml/*" />

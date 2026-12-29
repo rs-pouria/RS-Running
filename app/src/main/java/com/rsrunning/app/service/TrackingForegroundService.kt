@@ -38,6 +38,7 @@ import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
 import com.rsrunning.app.tracking.SensorFusionManager
 import com.rsrunning.app.tracking.TrackingStateHolder
+import com.rsrunning.app.util.ChimePlayer
 import com.rsrunning.app.util.FormatUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -362,12 +363,15 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             intervalStepIdx++
             if (intervalStepIdx >= preset.steps.size) {
                 vibrateSplit()
+                ChimePlayer.play(this, R.raw.chime_goal_done)
                 speak(if (prefs.current.isFa) "تمرین اینتروال با موفقیت کامل شد! آفرین!" else "Interval workout complete! Great job!")
                 intervalRemainingSec = 0
             } else {
                 val next = preset.steps[intervalStepIdx]
                 intervalRemainingSec = next.durationSec
                 vibrateSplit()
+                val chime = if (next.type == com.rsrunning.app.domain.IntervalPhaseType.HARD) R.raw.chime_interval_hard else R.raw.chime_interval_rest
+                ChimePlayer.play(this, chime)
                 speak(if (prefs.current.isFa) next.labelFa else next.labelEn)
             }
         } else if (intervalRemainingSec == 3) {
@@ -542,6 +546,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
         postSplitNotification(split)
         if (prefs.current.hapticSplits) vibrateSplit()
+        ChimePlayer.play(this, R.raw.chime_split)
         val unit = prefs.current.unitSystem
         val paceSpoken = FormatUtils.formatPace(segPace, unit).replace(":", " minutes ")
         speak(

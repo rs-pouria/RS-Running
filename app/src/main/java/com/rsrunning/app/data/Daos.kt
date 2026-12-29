@@ -111,3 +111,21 @@ interface NotificationDao {
     @Query("DELETE FROM app_notifications")
     suspend fun clearAll()
 }
+
+@Dao
+interface DailyStepsDao {
+    @Query("SELECT * FROM daily_steps ORDER BY dateKey DESC LIMIT 30")
+    fun observeRecent(): Flow<List<DailyStepsEntity>>
+
+    @Query("SELECT * FROM daily_steps WHERE dateKey = :dateKey LIMIT 1")
+    suspend fun getByDate(dateKey: String): DailyStepsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: DailyStepsEntity)
+
+    @Query("DELETE FROM daily_steps WHERE dateKey = :dateKey")
+    suspend fun deleteByDate(dateKey: String)
+
+    @Query("DELETE FROM daily_steps")
+    suspend fun clearAll()
+}

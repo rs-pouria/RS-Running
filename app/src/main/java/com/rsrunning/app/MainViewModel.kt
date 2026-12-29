@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rsrunning.app.data.ActivityEntity
 import com.rsrunning.app.data.AppNotificationEntity
+import com.rsrunning.app.data.DailyStepsEntity
 import com.rsrunning.app.data.GearEntity
 import com.rsrunning.app.data.LegacyCleanup
 import com.rsrunning.app.data.PersonalRecordEntity
@@ -18,9 +19,12 @@ import com.rsrunning.app.domain.IntervalPreset
 import com.rsrunning.app.domain.LiveTrackingState
 import com.rsrunning.app.domain.TrainingCoachEngine
 import com.rsrunning.app.domain.TrainingLoadReport
+import com.rsrunning.app.service.PedometerService
 import com.rsrunning.app.service.ReminderReceiver
 import com.rsrunning.app.service.TrackingForegroundService
+import com.rsrunning.app.tracking.DailyPedometerState
 import com.rsrunning.app.tracking.MetricsCalculator
+import com.rsrunning.app.tracking.PedometerStateHolder
 import com.rsrunning.app.tracking.RouteSimplifier
 import com.rsrunning.app.tracking.TrackingStateHolder
 import com.rsrunning.app.util.FormatUtils
@@ -43,6 +47,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val settings: StateFlow<UserSettings> = prefs.settings
     val liveState: StateFlow<LiveTrackingState> = TrackingStateHolder.state
+    val pedometerState: StateFlow<DailyPedometerState> = PedometerStateHolder.state
+
+    val recentDailySteps: StateFlow<List<DailyStepsEntity>> = db.dailyStepsDao().observeRecent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activities: StateFlow<List<ActivityEntity>> = db.activityDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -59,13 +67,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val unreadNotifications: StateFlow<Int> = db.notificationDao().observeUnreadCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val dashboardStats: StateFlow<DashboardStats> = combine(activities, settings) { list, s ->
-        val stats = MetricsCalculator.computeDashboardStats(
+    val dashboardStats: StateFlow<DashboardStats> = combine(activities, settings, pedometerState) { list, s, ped ->
+        val rawStats = MetricsCalculator.computeDashboardStats(
             activities = list,
             weeklyGoalKm = s.weeklyGoalKm,
             monthlyGoalKm = s.monthlyGoalKm,
             dailyStepsGoal = s.dailyStepsGoal
         )
+        val stats = rawStats.copy(todaySteps = maxOf(rawStats.todaySteps, ped.steps))
         runCatching {
             prefs.saveWidgetSnapshot(
                 weekDistanceMeters = stats.weekDistanceMeters,
@@ -90,10 +99,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { LegacyCleanup.purgeLegacySamplesIfNeeded(db, prefs) }
+            runCatching {
+                val saved = db.dailyStepsDao().getByDate(PedometerService.currentDateKey())
+                if (saved != null && PedometerStateHolder.state.value.steps == 0) {
+                    PedometerStateHolder.update {
+                        it.copy(
+                            dateKey = saved.dateKey,
+                            steps = saved.steps,
+                            distanceMeters = saved.distanceMeters,
+                            caloriesKcal = saved.caloriesKcal,
+                            activeSeconds = saved.activeSeconds,
+                            goalSteps = prefs.current.dailyStepsGoal,
+                            sensorSource = saved.sensorSource
+                        )
+                    }
+                }
+            }
         }
     }
 
     fun updateSettings(transform: (UserSettings) -> UserSettings) {
+        val prev = prefs.current
         prefs.update(transform)
         val s = prefs.current
         if (s.reminderEnabled) {
@@ -101,7 +127,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             ReminderReceiver.cancel(app)
         }
+        if (prev.pedometerEnabled && !s.pedometerEnabled) {
+            PedometerService.sendAction(app, PedometerService.ACTION_STOP)
+        } else if (!prev.pedometerEnabled && s.pedometerEnabled && s.onboardingDone) {
+            PedometerService.start(app)
+        }
         WidgetRenderer.updateAllWidgets(app)
+    }
+
+    fun startPedometer() = PedometerService.start(app)
+
+    fun togglePedometerPause() {
+        val paused = PedometerStateHolder.state.value.isPaused
+        PedometerService.sendAction(
+            app,
+            if (paused) PedometerService.ACTION_RESUME else PedometerService.ACTION_PAUSE
+        )
+    }
+
+    fun resetTodaySteps() {
+        PedometerService.sendAction(app, PedometerService.ACTION_RESET_TODAY)
+        viewModelScope.launch(Dispatchers.IO) {
+            db.dailyStepsDao().deleteByDate(PedometerService.currentDateKey())
+        }
+        PedometerStateHolder.update {
+            it.copy(steps = 0, distanceMeters = 0.0, caloriesKcal = 0.0, activeSeconds = 0, cadenceSpm = 0)
+        }
     }
 
     fun startWorkout(type: ActivityType, indoorMode: Boolean = prefs.current.indoorSensorMode) {
@@ -328,6 +379,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             db.personalRecordDao().clearAll()
             db.notificationDao().clearAll()
             db.gearDao().getAll().forEach { db.gearDao().deleteById(it.id) }
+            db.dailyStepsDao().clearAll()
+            PedometerService.sendAction(app, PedometerService.ACTION_RESET_TODAY)
         }
     }
 

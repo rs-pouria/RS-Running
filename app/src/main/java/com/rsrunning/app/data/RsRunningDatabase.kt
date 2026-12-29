@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,9 +14,10 @@ import androidx.room.RoomDatabase
         SplitEntity::class,
         GearEntity::class,
         PersonalRecordEntity::class,
-        AppNotificationEntity::class
+        AppNotificationEntity::class,
+        DailyStepsEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class RsRunningDatabase : RoomDatabase() {
@@ -22,10 +25,30 @@ abstract class RsRunningDatabase : RoomDatabase() {
     abstract fun gearDao(): GearDao
     abstract fun personalRecordDao(): PersonalRecordDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun dailyStepsDao(): DailyStepsDao
 
     companion object {
         @Volatile
         private var INSTANCE: RsRunningDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_steps` (
+                        `dateKey` TEXT NOT NULL PRIMARY KEY,
+                        `steps` INTEGER NOT NULL,
+                        `distanceMeters` REAL NOT NULL,
+                        `caloriesKcal` REAL NOT NULL,
+                        `activeSeconds` INTEGER NOT NULL,
+                        `goalSteps` INTEGER NOT NULL,
+                        `sensorSource` TEXT NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): RsRunningDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -34,6 +57,7 @@ abstract class RsRunningDatabase : RoomDatabase() {
                     RsRunningDatabase::class.java,
                     "rs_running_local.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

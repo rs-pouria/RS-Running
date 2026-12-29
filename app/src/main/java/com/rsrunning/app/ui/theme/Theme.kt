@@ -20,10 +20,12 @@ import com.rsrunning.app.domain.GlassTheme
 import com.rsrunning.app.domain.PerfMode
 
 val VazirmatnFamily = FontFamily(
+    Font(R.font.vazirmatn_light, FontWeight.Light),
     Font(R.font.vazirmatn_regular, FontWeight.Normal),
     Font(R.font.vazirmatn_medium, FontWeight.Medium),
     Font(R.font.vazirmatn_semibold, FontWeight.SemiBold),
-    Font(R.font.vazirmatn_bold, FontWeight.Bold)
+    Font(R.font.vazirmatn_bold, FontWeight.Bold),
+    Font(R.font.vazirmatn_extrabold, FontWeight.ExtraBold)
 )
 
 data class RsPalette(
@@ -114,8 +116,38 @@ val AlpineFrostPalette = RsPalette(
     mapRoute = Color(0xFFF1CA6C)
 )
 
+val CarbonGoldPalette = RsPalette(
+    bgTop = Color(0xFF1F1D19),
+    bgMid = Color(0xFF141310),
+    bgBottom = Color(0xFF0A0908),
+    orbA = Color(0xFF5A4728),
+    orbB = Color(0xFF070605),
+    glassFillTop = Color(0x28FFF4DC),
+    glassFillBottom = Color(0x0EFFFFFF),
+    glassRimBright = Color(0x88F0CB70),
+    glassRimSoft = Color(0x28E8C468),
+    obsidian = Color(0xFF0D0C0A),
+    textPrimary = Color(0xFFFBF8F1),
+    textSecondary = Color(0xFFDCD3BE),
+    textMuted = Color(0xFFA29984),
+    accentGold = Color(0xFFF5CC68),
+    accentEmerald = Color(0xFF7BE8B7),
+    accentCoral = Color(0xFFFF7A6A),
+    mapBase = Color(0xFF1E1B16),
+    mapRoad = Color(0xFF3E382C),
+    mapRoute = Color(0xFFF5CC68)
+)
+
+fun wallpaperResForTheme(theme: GlassTheme): Int = when (theme) {
+    GlassTheme.SLATE_QUARTZ -> R.drawable.bg_slate_quartz
+    GlassTheme.MIDNIGHT_OBSIDIAN -> R.drawable.bg_midnight_obsidian
+    GlassTheme.ALPINE_FROST -> R.drawable.bg_alpine_frost
+    GlassTheme.CARBON_GOLD -> R.drawable.bg_carbon_gold
+}
+
 val LocalRsPalette = staticCompositionLocalOf { SlateQuartzPalette }
 val LocalPerfMode = staticCompositionLocalOf { PerfMode.AUTO }
+val LocalGlassTheme = staticCompositionLocalOf { GlassTheme.SLATE_QUARTZ }
 
 private val RsTypography = Typography(
     displayLarge = TextStyle(
@@ -181,6 +213,7 @@ fun RsRunningTheme(
         GlassTheme.SLATE_QUARTZ -> SlateQuartzPalette
         GlassTheme.MIDNIGHT_OBSIDIAN -> MidnightObsidianPalette
         GlassTheme.ALPINE_FROST -> AlpineFrostPalette
+        GlassTheme.CARBON_GOLD -> CarbonGoldPalette
     }
     val colors = darkColorScheme(
         primary = palette.textPrimary,
@@ -196,6 +229,7 @@ fun RsRunningTheme(
     CompositionLocalProvider(
         LocalRsPalette provides palette,
         LocalPerfMode provides perfMode,
+        LocalGlassTheme provides glassTheme,
         LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     ) {
         MaterialTheme(

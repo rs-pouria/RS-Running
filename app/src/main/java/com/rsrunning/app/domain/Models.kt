@@ -24,7 +24,8 @@ enum class ActivityType(
 enum class GlassTheme(val id: String, val labelEn: String, val labelFa: String) {
     SLATE_QUARTZ("SLATE", "Slate Quartz", "کوارتز دودی"),
     MIDNIGHT_OBSIDIAN("OBSIDIAN", "Midnight Obsidian", "ابسیدین شب"),
-    ALPINE_FROST("FROST", "Alpine Frost", "یخ آلپ");
+    ALPINE_FROST("FROST", "Alpine Frost", "یخ آلپ"),
+    CARBON_GOLD("CARBON", "Carbon Gold", "کربن طلایی");
 
     fun label(isFa: Boolean): String = if (isFa) labelFa else labelEn
 
