@@ -17,8 +17,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppNotificationEntity::class,
         DailyStepsEntity::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 3,
+    exportSchema = true
 )
 abstract class RsRunningDatabase : RoomDatabase() {
     abstract fun activityDao(): ActivityDao
@@ -50,6 +50,14 @@ abstract class RsRunningDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `activities` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'COMPLETED'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): RsRunningDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -57,8 +65,7 @@ abstract class RsRunningDatabase : RoomDatabase() {
                     RsRunningDatabase::class.java,
                     "rs_running_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -9,11 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ActivityDao {
-    @Query("SELECT * FROM activities ORDER BY startTimeMs DESC")
+    @Query("SELECT * FROM activities WHERE status = 'COMPLETED' ORDER BY startTimeMs DESC")
     fun observeAll(): Flow<List<ActivityEntity>>
 
-    @Query("SELECT * FROM activities ORDER BY startTimeMs DESC")
+    @Query("SELECT * FROM activities WHERE status = 'COMPLETED' ORDER BY startTimeMs DESC")
     suspend fun getAll(): List<ActivityEntity>
+
+    @Query("SELECT * FROM activities ORDER BY startTimeMs DESC")
+    suspend fun getAllIncludingInProgress(): List<ActivityEntity>
+
+    @Query("SELECT * FROM activities WHERE status = 'IN_PROGRESS' ORDER BY startTimeMs DESC LIMIT 1")
+    suspend fun getLatestInProgress(): ActivityEntity?
 
     @Query("SELECT * FROM activities WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ActivityEntity?
@@ -29,6 +35,9 @@ interface ActivityDao {
 
     @Query("DELETE FROM activities WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM activities")
+    suspend fun clearAll()
 
     @Query("SELECT COUNT(*) FROM activities WHERE isSample = 1")
     suspend fun countSamples(): Int
@@ -48,11 +57,17 @@ interface ActivityDao {
     @Query("SELECT * FROM track_points WHERE activityId = :activityId ORDER BY timestampMs ASC")
     suspend fun getTrackPoints(activityId: Long): List<TrackPointEntity>
 
+    @Query("SELECT * FROM track_points ORDER BY activityId ASC, timestampMs ASC")
+    suspend fun getAllTrackPoints(): List<TrackPointEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSplits(splits: List<SplitEntity>)
 
     @Query("SELECT * FROM splits WHERE activityId = :activityId ORDER BY splitIndex ASC")
     suspend fun getSplits(activityId: Long): List<SplitEntity>
+
+    @Query("SELECT * FROM splits ORDER BY activityId ASC, splitIndex ASC")
+    suspend fun getAllSplits(): List<SplitEntity>
 }
 
 @Dao
@@ -77,12 +92,18 @@ interface GearDao {
 
     @Query("DELETE FROM gear WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM gear")
+    suspend fun clearAll()
 }
 
 @Dao
 interface PersonalRecordDao {
     @Query("SELECT * FROM personal_records")
     fun observeAll(): Flow<List<PersonalRecordEntity>>
+
+    @Query("SELECT * FROM personal_records")
+    suspend fun getAll(): List<PersonalRecordEntity>
 
     @Query("SELECT * FROM personal_records WHERE category = :category LIMIT 1")
     suspend fun get(category: String): PersonalRecordEntity?
@@ -116,6 +137,9 @@ interface NotificationDao {
 interface DailyStepsDao {
     @Query("SELECT * FROM daily_steps ORDER BY dateKey DESC LIMIT 30")
     fun observeRecent(): Flow<List<DailyStepsEntity>>
+
+    @Query("SELECT * FROM daily_steps ORDER BY dateKey DESC")
+    suspend fun getAll(): List<DailyStepsEntity>
 
     @Query("SELECT * FROM daily_steps WHERE dateKey = :dateKey LIMIT 1")
     suspend fun getByDate(dateKey: String): DailyStepsEntity?

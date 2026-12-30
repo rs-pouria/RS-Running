@@ -36,6 +36,7 @@ data class ActivityEntity(
     val isPersonalRecord: Boolean = false,
     val isSample: Boolean = false,
     val routeJson: String = "[]",
+    val status: String = "COMPLETED",
     val createdAtMs: Long = System.currentTimeMillis()
 )
 
