@@ -1,16 +1,40 @@
 package com.rsrunning.app.data
 
 import android.content.Context
-import android.content.SharedPreferences
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.SharedPreferencesMigration
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import com.rsrunning.app.domain.GlassTheme
 import com.rsrunning.app.domain.GpsProfile
 import com.rsrunning.app.domain.PerfMode
 import com.rsrunning.app.domain.UnitSystem
 import com.rsrunning.app.tracking.StepSensitivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
+
+private const val LEGACY_PREFS_NAME = "rs_running_prefs"
+
+private val Context.rsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "rs_running_settings",
+    produceMigrations = { context ->
+        listOf(SharedPreferencesMigration(context, LEGACY_PREFS_NAME))
+    }
+)
 
 enum class MapStyle(val id: String, val labelEn: String, val labelFa: String) {
     SLATE_DARK("SLATE_DARK", "Dark Glass", "شیشه تاریک"),
@@ -59,106 +83,127 @@ data class UserSettings(
     }
 }
 
+/**
+ * Local settings & runtime state backed by Jetpack DataStore (Preferences) with automatic
+ * one-time migration from legacy SharedPreferences ("rs_running_prefs").
+ *
+ * Exposes synchronous cached snapshots for Widgets, Receivers, and Services while persisting
+ * asynchronously on IO via DataStore transactions.
+ */
 class AppPreferences(context: Context) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("rs_running_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val dataStore = appContext.rsDataStore
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _settings = MutableStateFlow(loadSettings())
+    @Volatile
+    private var cachedPrefs: Preferences = runBlocking(Dispatchers.IO) { dataStore.data.first() }
+
+    private val _settings = MutableStateFlow(parseSettings(cachedPrefs))
     val settings: StateFlow<UserSettings> = _settings.asStateFlow()
 
     val current: UserSettings get() = _settings.value
 
-    private fun loadSettings(): UserSettings {
+    init {
+        ioScope.launch {
+            dataStore.data.collect { prefs ->
+                cachedPrefs = prefs
+                _settings.value = parseSettings(prefs)
+            }
+        }
+    }
+
+    private fun parseSettings(p: Preferences): UserSettings {
         val deviceIsFa = Locale.getDefault().language.equals("fa", ignoreCase = true)
         return UserSettings(
-            userName = prefs.getString("user_name", "") ?: "",
-            weightKg = prefs.getFloat("weight_kg", 72f),
-            heightCm = prefs.getInt("height_cm", 176),
-            language = prefs.getString("language", if (deviceIsFa) "fa" else "en") ?: "en",
-            unitSystem = UnitSystem.fromId(prefs.getString("unit_system", "METRIC") ?: "METRIC"),
-            glassTheme = GlassTheme.fromId(prefs.getString("glass_theme", "SLATE") ?: "SLATE"),
-            mapStyle = MapStyle.fromId(prefs.getString("map_style", "SLATE_DARK") ?: "SLATE_DARK"),
-            perfMode = PerfMode.fromId(prefs.getString("perf_mode", "AUTO") ?: "AUTO"),
-            gpsProfile = GpsProfile.fromId(prefs.getString("gps_profile", "ULTRA") ?: "ULTRA"),
-            autoPauseEnabled = prefs.getBoolean("auto_pause", true),
-            audioCoachEnabled = prefs.getBoolean("audio_coach", true),
-            splitIntervalKm = prefs.getFloat("split_interval_km", 1.0f),
-            weeklyGoalKm = prefs.getFloat("weekly_goal_km", 25.0f),
-            monthlyGoalKm = prefs.getFloat("monthly_goal_km", 100.0f),
-            dailyStepsGoal = prefs.getInt("daily_steps_goal", 8000),
-            stepSensitivity = StepSensitivity.fromId(prefs.getString("step_sensitivity", "BALANCED") ?: "BALANCED"),
-            pedometerEnabled = prefs.getBoolean("pedometer_enabled", true),
-            pedometerNotifEnabled = prefs.getBoolean("pedometer_notif_enabled", true),
-            strideCalibrationFactor = prefs.getFloat("stride_calib", 1.0f),
-            reminderEnabled = prefs.getBoolean("reminder_enabled", false),
-            reminderHour = prefs.getInt("reminder_hour", 18),
-            reminderMinute = prefs.getInt("reminder_minute", 30),
-            indoorSensorMode = prefs.getBoolean("indoor_sensor_mode", false),
-            hapticSplits = prefs.getBoolean("haptic_splits", true),
-            onboardingDone = prefs.getBoolean("onboarding_done_v2", false)
+            userName = p[Keys.USER_NAME] ?: "",
+            weightKg = p[Keys.WEIGHT_KG] ?: 72f,
+            heightCm = p[Keys.HEIGHT_CM] ?: 176,
+            language = p[Keys.LANGUAGE] ?: if (deviceIsFa) "fa" else "en",
+            unitSystem = UnitSystem.fromId(p[Keys.UNIT_SYSTEM] ?: "METRIC"),
+            glassTheme = GlassTheme.fromId(p[Keys.GLASS_THEME] ?: "SLATE"),
+            mapStyle = MapStyle.fromId(p[Keys.MAP_STYLE] ?: "SLATE_DARK"),
+            perfMode = PerfMode.fromId(p[Keys.PERF_MODE] ?: "AUTO"),
+            gpsProfile = GpsProfile.fromId(p[Keys.GPS_PROFILE] ?: "ULTRA"),
+            autoPauseEnabled = p[Keys.AUTO_PAUSE] ?: true,
+            audioCoachEnabled = p[Keys.AUDIO_COACH] ?: true,
+            splitIntervalKm = p[Keys.SPLIT_INTERVAL_KM] ?: 1.0f,
+            weeklyGoalKm = p[Keys.WEEKLY_GOAL_KM] ?: 25.0f,
+            monthlyGoalKm = p[Keys.MONTHLY_GOAL_KM] ?: 100.0f,
+            dailyStepsGoal = p[Keys.DAILY_STEPS_GOAL] ?: 8000,
+            stepSensitivity = StepSensitivity.fromId(p[Keys.STEP_SENSITIVITY] ?: "BALANCED"),
+            pedometerEnabled = p[Keys.PEDOMETER_ENABLED] ?: true,
+            pedometerNotifEnabled = p[Keys.PEDOMETER_NOTIF_ENABLED] ?: true,
+            strideCalibrationFactor = p[Keys.STRIDE_CALIB] ?: 1.0f,
+            reminderEnabled = p[Keys.REMINDER_ENABLED] ?: false,
+            reminderHour = p[Keys.REMINDER_HOUR] ?: 18,
+            reminderMinute = p[Keys.REMINDER_MINUTE] ?: 30,
+            indoorSensorMode = p[Keys.INDOOR_SENSOR_MODE] ?: false,
+            hapticSplits = p[Keys.HAPTIC_SPLITS] ?: true,
+            onboardingDone = p[Keys.ONBOARDING_DONE] ?: false
         )
     }
 
     fun update(transform: (UserSettings) -> UserSettings) {
         val next = transform(_settings.value)
-        prefs.edit()
-            .putString("user_name", next.userName)
-            .putFloat("weight_kg", next.weightKg)
-            .putInt("height_cm", next.heightCm)
-            .putString("language", next.language)
-            .putString("unit_system", next.unitSystem.id)
-            .putString("glass_theme", next.glassTheme.id)
-            .putString("map_style", next.mapStyle.id)
-            .putString("perf_mode", next.perfMode.id)
-            .putString("gps_profile", next.gpsProfile.id)
-            .putBoolean("auto_pause", next.autoPauseEnabled)
-            .putBoolean("audio_coach", next.audioCoachEnabled)
-            .putFloat("split_interval_km", next.splitIntervalKm)
-            .putFloat("weekly_goal_km", next.weeklyGoalKm)
-            .putFloat("monthly_goal_km", next.monthlyGoalKm)
-            .putInt("daily_steps_goal", next.dailyStepsGoal)
-            .putString("step_sensitivity", next.stepSensitivity.id)
-            .putBoolean("pedometer_enabled", next.pedometerEnabled)
-            .putBoolean("pedometer_notif_enabled", next.pedometerNotifEnabled)
-            .putFloat("stride_calib", next.strideCalibrationFactor)
-            .putBoolean("reminder_enabled", next.reminderEnabled)
-            .putInt("reminder_hour", next.reminderHour)
-            .putInt("reminder_minute", next.reminderMinute)
-            .putBoolean("indoor_sensor_mode", next.indoorSensorMode)
-            .putBoolean("haptic_splits", next.hapticSplits)
-            .putBoolean("onboarding_done_v2", next.onboardingDone)
-            .apply()
         _settings.value = next
+        ioScope.launch {
+            dataStore.edit { e ->
+                e[Keys.USER_NAME] = next.userName
+                e[Keys.WEIGHT_KG] = next.weightKg
+                e[Keys.HEIGHT_CM] = next.heightCm
+                e[Keys.LANGUAGE] = next.language
+                e[Keys.UNIT_SYSTEM] = next.unitSystem.id
+                e[Keys.GLASS_THEME] = next.glassTheme.id
+                e[Keys.MAP_STYLE] = next.mapStyle.id
+                e[Keys.PERF_MODE] = next.perfMode.id
+                e[Keys.GPS_PROFILE] = next.gpsProfile.id
+                e[Keys.AUTO_PAUSE] = next.autoPauseEnabled
+                e[Keys.AUDIO_COACH] = next.audioCoachEnabled
+                e[Keys.SPLIT_INTERVAL_KM] = next.splitIntervalKm
+                e[Keys.WEEKLY_GOAL_KM] = next.weeklyGoalKm
+                e[Keys.MONTHLY_GOAL_KM] = next.monthlyGoalKm
+                e[Keys.DAILY_STEPS_GOAL] = next.dailyStepsGoal
+                e[Keys.STEP_SENSITIVITY] = next.stepSensitivity.id
+                e[Keys.PEDOMETER_ENABLED] = next.pedometerEnabled
+                e[Keys.PEDOMETER_NOTIF_ENABLED] = next.pedometerNotifEnabled
+                e[Keys.STRIDE_CALIB] = next.strideCalibrationFactor
+                e[Keys.REMINDER_ENABLED] = next.reminderEnabled
+                e[Keys.REMINDER_HOUR] = next.reminderHour
+                e[Keys.REMINDER_MINUTE] = next.reminderMinute
+                e[Keys.INDOOR_SENSOR_MODE] = next.indoorSensorMode
+                e[Keys.HAPTIC_SPLITS] = next.hapticSplits
+                e[Keys.ONBOARDING_DONE] = next.onboardingDone
+            }
+        }
     }
 
-    // Persistent hardware TYPE_STEP_COUNTER baseline guarding against reboot & midnight rollover!
     var hwStepDateKey: String
-        get() = prefs.getString("hw_step_date", "") ?: ""
-        set(value) { prefs.edit().putString("hw_step_date", value).apply() }
+        get() = cachedPrefs[Keys.HW_STEP_DATE] ?: ""
+        set(value) { editAsync { it[Keys.HW_STEP_DATE] = value } }
 
     var hwStepLastRaw: Long
-        get() = prefs.getLong("hw_step_last_raw", -1L)
-        set(value) { prefs.edit().putLong("hw_step_last_raw", value).apply() }
+        get() = cachedPrefs[Keys.HW_STEP_LAST_RAW] ?: -1L
+        set(value) { editAsync { it[Keys.HW_STEP_LAST_RAW] = value } }
 
     var pedometerPaused: Boolean
-        get() = prefs.getBoolean("pedometer_paused", false)
-        set(value) { prefs.edit().putBoolean("pedometer_paused", value).apply() }
+        get() = cachedPrefs[Keys.PEDOMETER_PAUSED] ?: false
+        set(value) { editAsync { it[Keys.PEDOMETER_PAUSED] = value } }
 
     var goalCelebratedDate: String
-        get() = prefs.getString("goal_celebrated_date", "") ?: ""
-        set(value) { prefs.edit().putString("goal_celebrated_date", value).apply() }
+        get() = cachedPrefs[Keys.GOAL_CELEBRATED_DATE] ?: ""
+        set(value) { editAsync { it[Keys.GOAL_CELEBRATED_DATE] = value } }
 
     var autoBackupFolderUri: String
-        get() = prefs.getString("auto_backup_folder_uri", "") ?: ""
-        set(value) { prefs.edit().putString("auto_backup_folder_uri", value).apply() }
+        get() = cachedPrefs[Keys.AUTO_BACKUP_FOLDER_URI] ?: ""
+        set(value) { editAsync { it[Keys.AUTO_BACKUP_FOLDER_URI] = value } }
 
     var missingFaTtsNotified: Boolean
-        get() = prefs.getBoolean("missing_fa_tts_notified", false)
-        set(value) { prefs.edit().putBoolean("missing_fa_tts_notified", value).apply() }
+        get() = cachedPrefs[Keys.MISSING_FA_TTS_NOTIFIED] ?: false
+        set(value) { editAsync { it[Keys.MISSING_FA_TTS_NOTIFIED] = value } }
 
     var legacySamplesPurged: Boolean
-        get() = prefs.getBoolean("legacy_samples_purged_v2", false)
-        set(value) { prefs.edit().putBoolean("legacy_samples_purged_v2", value).apply() }
+        get() = cachedPrefs[Keys.LEGACY_SAMPLES_PURGED] ?: false
+        set(value) { editAsync { it[Keys.LEGACY_SAMPLES_PURGED] = value } }
 
     fun saveWidgetSnapshot(
         weekDistanceMeters: Double,
@@ -167,24 +212,77 @@ class AppPreferences(context: Context) {
         weekRuns: Int,
         todaySteps: Int
     ) {
-        prefs.edit()
-            .putFloat("w_week_dist_m", weekDistanceMeters.toFloat())
-            .putFloat("w_week_goal_m", weekGoalMeters.toFloat())
-            .putInt("w_streak_days", streakDays)
-            .putInt("w_week_runs", weekRuns)
-            .putInt("w_today_steps", todaySteps)
-            .apply()
+        editAsync { e ->
+            e[Keys.W_WEEK_DIST_M] = weekDistanceMeters.toFloat()
+            e[Keys.W_WEEK_GOAL_M] = weekGoalMeters.toFloat()
+            e[Keys.W_STREAK_DAYS] = streakDays
+            e[Keys.W_WEEK_RUNS] = weekRuns
+            e[Keys.W_TODAY_STEPS] = todaySteps
+        }
     }
 
-    fun readWidgetSnapshot(): WidgetSnapshot = WidgetSnapshot(
-        weekDistanceMeters = prefs.getFloat("w_week_dist_m", 0f).toDouble(),
-        weekGoalMeters = prefs.getFloat("w_week_goal_m", 25_000f).toDouble(),
-        streakDays = prefs.getInt("w_streak_days", 0),
-        weekRuns = prefs.getInt("w_week_runs", 0),
-        todaySteps = prefs.getInt("w_today_steps", 0),
-        unitSystem = UnitSystem.fromId(prefs.getString("unit_system", "METRIC") ?: "METRIC"),
-        isFa = (prefs.getString("language", "en") ?: "en") == "fa"
-    )
+    fun readWidgetSnapshot(): WidgetSnapshot {
+        val p = cachedPrefs
+        return WidgetSnapshot(
+            weekDistanceMeters = (p[Keys.W_WEEK_DIST_M] ?: 0f).toDouble(),
+            weekGoalMeters = (p[Keys.W_WEEK_GOAL_M] ?: 25_000f).toDouble(),
+            streakDays = p[Keys.W_STREAK_DAYS] ?: 0,
+            weekRuns = p[Keys.W_WEEK_RUNS] ?: 0,
+            todaySteps = p[Keys.W_TODAY_STEPS] ?: 0,
+            unitSystem = UnitSystem.fromId(p[Keys.UNIT_SYSTEM] ?: "METRIC"),
+            isFa = (p[Keys.LANGUAGE] ?: "en") == "fa"
+        )
+    }
+
+    private fun editAsync(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        val updated = cachedPrefs.toMutablePreferences().apply(block)
+        cachedPrefs = updated.toPreferences()
+        ioScope.launch {
+            dataStore.edit { block(it) }
+        }
+    }
+
+    private object Keys {
+        val USER_NAME = stringPreferencesKey("user_name")
+        val WEIGHT_KG = floatPreferencesKey("weight_kg")
+        val HEIGHT_CM = intPreferencesKey("height_cm")
+        val LANGUAGE = stringPreferencesKey("language")
+        val UNIT_SYSTEM = stringPreferencesKey("unit_system")
+        val GLASS_THEME = stringPreferencesKey("glass_theme")
+        val MAP_STYLE = stringPreferencesKey("map_style")
+        val PERF_MODE = stringPreferencesKey("perf_mode")
+        val GPS_PROFILE = stringPreferencesKey("gps_profile")
+        val AUTO_PAUSE = booleanPreferencesKey("auto_pause")
+        val AUDIO_COACH = booleanPreferencesKey("audio_coach")
+        val SPLIT_INTERVAL_KM = floatPreferencesKey("split_interval_km")
+        val WEEKLY_GOAL_KM = floatPreferencesKey("weekly_goal_km")
+        val MONTHLY_GOAL_KM = floatPreferencesKey("monthly_goal_km")
+        val DAILY_STEPS_GOAL = intPreferencesKey("daily_steps_goal")
+        val STEP_SENSITIVITY = stringPreferencesKey("step_sensitivity")
+        val PEDOMETER_ENABLED = booleanPreferencesKey("pedometer_enabled")
+        val PEDOMETER_NOTIF_ENABLED = booleanPreferencesKey("pedometer_notif_enabled")
+        val STRIDE_CALIB = floatPreferencesKey("stride_calib")
+        val REMINDER_ENABLED = booleanPreferencesKey("reminder_enabled")
+        val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        val INDOOR_SENSOR_MODE = booleanPreferencesKey("indoor_sensor_mode")
+        val HAPTIC_SPLITS = booleanPreferencesKey("haptic_splits")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done_v2")
+
+        val HW_STEP_DATE = stringPreferencesKey("hw_step_date")
+        val HW_STEP_LAST_RAW = longPreferencesKey("hw_step_last_raw")
+        val PEDOMETER_PAUSED = booleanPreferencesKey("pedometer_paused")
+        val GOAL_CELEBRATED_DATE = stringPreferencesKey("goal_celebrated_date")
+        val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
+        val MISSING_FA_TTS_NOTIFIED = booleanPreferencesKey("missing_fa_tts_notified")
+        val LEGACY_SAMPLES_PURGED = booleanPreferencesKey("legacy_samples_purged_v2")
+
+        val W_WEEK_DIST_M = floatPreferencesKey("w_week_dist_m")
+        val W_WEEK_GOAL_M = floatPreferencesKey("w_week_goal_m")
+        val W_STREAK_DAYS = intPreferencesKey("w_streak_days")
+        val W_WEEK_RUNS = intPreferencesKey("w_week_runs")
+        val W_TODAY_STEPS = intPreferencesKey("w_today_steps")
+    }
 }
 
 data class WidgetSnapshot(
