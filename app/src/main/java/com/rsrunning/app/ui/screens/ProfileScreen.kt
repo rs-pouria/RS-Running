@@ -85,7 +85,10 @@ fun ProfileScreen(
     onDeleteGear: (Long) -> Unit,
     onExportJson: () -> Unit,
     onResetAllData: () -> Unit,
-    onOpenPedometer: () -> Unit
+    onOpenPedometer: () -> Unit,
+    onImportJson: () -> Unit = {},
+    onPickAutoBackupFolder: () -> Unit = {},
+    hasAutoBackupFolder: Boolean = false
 ) {
     val p = LocalRsPalette.current
     val isFa = settings.isFa
@@ -316,10 +319,39 @@ fun ProfileScreen(
                         Text(L.backupJson(isFa), maxLines = 1, fontSize = 12.sp)
                     }
                     Button(
+                        onClick = onImportJson,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.textPrimary),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isFa) "بازگردانی JSON" else "Restore JSON", maxLines = 1, fontSize = 12.sp)
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onPickAutoBackupFolder,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (hasAutoBackupFolder) p.accentEmerald.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
+                            contentColor = if (hasAutoBackupFolder) p.accentEmerald else p.textSecondary
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text(
+                            text = if (hasAutoBackupFolder) {
+                                if (isFa) "بکاپ هفتگی لوکال: فعال" else "Weekly Local Backup: ON"
+                            } else {
+                                if (isFa) "پوشه بکاپ هفتگی (لوکال)" else "Set Weekly Backup Folder"
+                            },
+                            maxLines = 1,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Button(
                         onClick = { showResetConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.accentCoral),
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.8f)
                     ) {
                         Text(L.clearAllData(isFa), maxLines = 1, fontSize = 12.sp)
                     }

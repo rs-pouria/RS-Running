@@ -1,11 +1,13 @@
 package com.rsrunning.app.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.GnssStatus
 import android.location.Location
@@ -22,12 +24,16 @@ import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.rsrunning.app.MainActivity
 import com.rsrunning.app.R
+import com.rsrunning.app.data.ActivityEntity
 import com.rsrunning.app.data.AppPreferences
+import com.rsrunning.app.data.RsRunningDatabase
 import com.rsrunning.app.data.TrackPointEntity
 import com.rsrunning.app.domain.ActivityType
+import com.rsrunning.app.domain.IntervalPhaseType
 import com.rsrunning.app.domain.IntervalPreset
 import com.rsrunning.app.domain.LiveSplit
 import com.rsrunning.app.domain.RouteLatLon
@@ -36,6 +42,7 @@ import com.rsrunning.app.domain.TrainingCoachEngine
 import com.rsrunning.app.tracking.ElevationSmoother
 import com.rsrunning.app.tracking.KalmanLocationFilter
 import com.rsrunning.app.tracking.MetricsCalculator
+import com.rsrunning.app.tracking.RouteSimplifier
 import com.rsrunning.app.tracking.SensorFusionManager
 import com.rsrunning.app.tracking.TrackingStateHolder
 import com.rsrunning.app.util.ChimePlayer
@@ -48,11 +55,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 
 class TrackingForegroundService : LifecycleService(), LocationListener, TextToSpeech.OnInitListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pointsMutex = Mutex()
+    private val pendingPoints = ArrayList<TrackPointEntity>(64)
+
     private lateinit var prefs: AppPreferences
+    private lateinit var db: RsRunningDatabase
     private lateinit var locationManager: LocationManager
     private lateinit var sensorFusion: SensorFusionManager
     private val kalman = KalmanLocationFilter()
@@ -64,9 +78,12 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private var timerJob: Job? = null
     private var gnssCallback: GnssStatus.Callback? = null
 
+    private var activeActivityId = 0L
     private var startEpochMs = 0L
     private var lastTickMs = 0L
     private var lastMovementTimeMs = 0L
+    private var lastFlushMs = 0L
+    private var lastRoutePublishMs = 0L
     private var movingMs = 0L
     private var elapsedMs = 0L
     private var totalDistanceM = 0.0
@@ -84,6 +101,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private val rollingSpeeds = ArrayDeque<Pair<Long, Double>>()
     private val splits = mutableListOf<LiveSplit>()
     private val routePoints = mutableListOf<RouteLatLon>()
+    private var publishedRoute: List<RouteLatLon> = emptyList()
     private var currentType = ActivityType.RUN
     private var indoorMode = false
     private var autoPauseStreak = 0
@@ -96,6 +114,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     override fun onCreate() {
         super.onCreate()
         prefs = AppPreferences(this)
+        db = RsRunningDatabase.getInstance(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         runCatching { NotificationChannels.createAll(this) }
         runCatching { tts = TextToSpeech(this, this) }
@@ -105,10 +124,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 if (TrackingStateHolder.state.value.status == TrackingStatus.TRACKING) {
                     totalSteps += delta
                     if (cadence > 0) latestCadence = cadence
-                    if (indoorMode && delta > 0) {
-                        val heightM = prefs.current.heightCm.coerceIn(130, 220) / 100.0
-                        val strideFactor = if (currentType == ActivityType.RUN) 0.56 else 0.415
-                        val distDelta = delta * heightM * strideFactor
+                    if (delta > 0 && indoorMode) {
+                        val stride = prefs.current.calibratedStrideMeters(isRunning = currentType == ActivityType.RUN)
+                        val distDelta = delta * stride
                         totalDistanceM += distDelta
                         lastMovementTimeMs = System.currentTimeMillis()
                         totalCalories += MetricsCalculator.caloriesForDelta(
@@ -131,24 +149,38 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
-            val lang = if (prefs.current.isFa) Locale("fa", "IR") else Locale.US
-            val res = tts?.setLanguage(lang)
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.language = Locale.US
+        if (status != TextToSpeech.SUCCESS) return
+        val wantFa = prefs.current.isFa
+        val targetLocale = if (wantFa) Locale("fa", "IR") else Locale.US
+        val res = tts?.setLanguage(targetLocale)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            if (wantFa && !prefs.missingFaTtsNotified) {
+                prefs.missingFaTtsNotified = true
+                postMissingFaTtsNotification()
             }
-            ttsReady = true
+            tts?.language = Locale.US
         }
+        ttsReady = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        when (intent?.action) {
+        if (intent == null) {
+            // START_STICKY restart after OS killed the process -> restore IN_PROGRESS session from Room!
+            restoreInProgressSession()
+            return START_STICKY
+        }
+        when (intent.action) {
             ACTION_START -> {
                 val typeId = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: ActivityType.RUN.id
                 val indoor = intent.getBooleanExtra(EXTRA_INDOOR_MODE, prefs.current.indoorSensorMode)
                 val presetId = intent.getStringExtra(EXTRA_INTERVAL_PRESET_ID)
-                startTracking(ActivityType.fromId(typeId), indoor, TrainingCoachEngine.presetById(presetId))
+                val resumeId = intent.getLongExtra(EXTRA_RESUME_ACTIVITY_ID, 0L)
+                if (resumeId > 0L) {
+                    restoreInProgressSession(explicitId = resumeId)
+                } else {
+                    startTracking(ActivityType.fromId(typeId), indoor, TrainingCoachEngine.presetById(presetId))
+                }
             }
             ACTION_PAUSE -> pauseTracking(isAuto = false)
             ACTION_RESUME -> resumeTracking()
@@ -165,16 +197,21 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         intervalStepIdx = 0
         intervalRemainingSec = preset?.steps?.firstOrNull()?.durationSec ?: 0
 
+        if (!promoteToForegroundSafely()) return
+
         kalman.reset()
         elevation.reset()
         rollingSpeeds.clear()
         splits.clear()
         routePoints.clear()
-        TrackingStateHolder.rawPoints.clear()
+        publishedRoute = emptyList()
+        ioScope.launch { pointsMutex.withLock { pendingPoints.clear() } }
 
         startEpochMs = System.currentTimeMillis()
         lastTickMs = startEpochMs
-        lastMovementTimeMs = startEpochMs
+        lastMovementTimeMs = 0L
+        lastFlushMs = startEpochMs
+        lastRoutePublishMs = 0L
         movingMs = 0L
         elapsedMs = 0L
         totalDistanceM = 0.0
@@ -186,8 +223,36 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         lastSplitElevationM = 0.0
         bestPaceSec = Double.MAX_VALUE
         autoPauseStreak = 0
+        activeActivityId = 0L
 
-        val lastKnown = readLastKnownLocation()
+        // Immediately create IN_PROGRESS row in Room so kill/crash can NEVER wipe this run
+        ioScope.launch {
+            val rowId = db.activityDao().insert(
+                ActivityEntity(
+                    title = currentType.label(prefs.current.isFa),
+                    type = currentType.id,
+                    startTimeMs = startEpochMs,
+                    endTimeMs = startEpochMs,
+                    movingDurationMs = 0L,
+                    elapsedDurationMs = 0L,
+                    distanceMeters = 0.0,
+                    avgPaceSecPerKm = 0.0,
+                    bestPaceSecPerKm = 0.0,
+                    avgSpeedMps = 0.0,
+                    caloriesKcal = 0.0,
+                    elevationGainM = 0.0,
+                    elevationLossM = 0.0,
+                    steps = 0,
+                    avgCadenceSpm = 0,
+                    strideLengthM = 0.0,
+                    status = STATUS_IN_PROGRESS
+                )
+            )
+            activeActivityId = rowId
+            TrackingStateHolder.activeActivityId = rowId
+        }
+
+        val lastKnown = if (!indoorMode) readLastKnownLocation() else null
         val firstStep = preset?.steps?.firstOrNull()
         TrackingStateHolder.update {
             it.copy(
@@ -225,11 +290,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         }
 
         acquireWakeLock()
-        promoteToForeground()
-
         sensorFusion.start()
         if (!indoorMode) {
-            startLocationUpdates()
+            startSingleLocationSource()
             startGnssMonitor()
         }
         startTicker()
@@ -244,64 +307,160 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         speak(startMsg)
     }
 
-    @SuppressLint("MissingPermission")
-    private fun readLastKnownLocation(): Location? {
-        return runCatching {
-            val providers = listOfNotNull(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LocationManager.FUSED_PROVIDER else null,
-                LocationManager.GPS_PROVIDER,
-                LocationManager.NETWORK_PROVIDER
-            )
-            providers.mapNotNull { p ->
-                runCatching { locationManager.getLastKnownLocation(p) }.getOrNull()
-            }.minByOrNull { it.accuracy }
-        }.getOrNull()
+    private fun restoreInProgressSession(explicitId: Long = 0L) {
+        ioScope.launch {
+            val entity = if (explicitId > 0L) db.activityDao().getById(explicitId)
+            else db.activityDao().getLatestInProgress()
+            if (entity == null || entity.status != STATUS_IN_PROGRESS) {
+                stopSelf()
+                return@launch
+            }
+            val savedPts = db.activityDao().getTrackPoints(entity.id)
+            serviceScope.launch {
+                activeActivityId = entity.id
+                TrackingStateHolder.activeActivityId = entity.id
+                currentType = ActivityType.fromId(entity.type)
+                indoorMode = prefs.current.indoorSensorMode && savedPts.isEmpty()
+                if (!promoteToForegroundSafely()) return@launch
+
+                startEpochMs = entity.startTimeMs
+                lastTickMs = System.currentTimeMillis()
+                lastFlushMs = lastTickMs
+                movingMs = entity.movingDurationMs
+                elapsedMs = (lastTickMs - startEpochMs).coerceAtLeast(entity.elapsedDurationMs)
+                totalDistanceM = entity.distanceMeters
+                totalCalories = entity.caloriesKcal
+                totalSteps = entity.steps
+                latestCadence = entity.avgCadenceSpm
+                bestPaceSec = if (entity.bestPaceSecPerKm > 0.0) entity.bestPaceSecPerKm else Double.MAX_VALUE
+
+                routePoints.clear()
+                savedPts.forEach { pt ->
+                    routePoints.add(
+                        RouteLatLon(
+                            lat = pt.lat,
+                            lon = pt.lon,
+                            altM = pt.altM,
+                            paceSecPerKm = if (pt.speedMps > 0.35f) 1000.0 / pt.speedMps else 0.0,
+                            timeOffsetSec = ((pt.timestampMs - startEpochMs) / 1000L).coerceAtLeast(0L)
+                        )
+                    )
+                }
+                publishedRoute = routePoints.toList()
+                lastSplitDistanceM = totalDistanceM
+                lastSplitDurationMs = movingMs
+
+                acquireWakeLock()
+                sensorFusion.start()
+                if (!indoorMode) {
+                    startSingleLocationSource()
+                    startGnssMonitor()
+                }
+                TrackingStateHolder.update {
+                    it.copy(
+                        status = TrackingStatus.TRACKING,
+                        activityType = currentType,
+                        isIndoorMode = indoorMode,
+                        startTimeMs = startEpochMs,
+                        movingDurationMs = movingMs,
+                        elapsedDurationMs = elapsedMs,
+                        distanceMeters = totalDistanceM,
+                        caloriesKcal = totalCalories,
+                        elevationGainM = entity.elevationGainM,
+                        elevationLossM = entity.elevationLossM,
+                        steps = totalSteps,
+                        cadenceSpm = latestCadence,
+                        routePoints = publishedRoute,
+                        currentLat = savedPts.lastOrNull()?.lat,
+                        currentLon = savedPts.lastOrNull()?.lon,
+                        hasGpsFix = savedPts.isNotEmpty()
+                    )
+                }
+                startTicker()
+            }
+        }
     }
 
-    private fun promoteToForeground() {
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasActivityPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+    private fun promoteToForegroundSafely(): Boolean {
+        if (!indoorMode && !hasLocationPermission()) {
+            postPermissionMissingNotification(isLocation = true)
+            stopSelf()
+            return false
+        }
+        if (indoorMode && !hasActivityPermission()) {
+            postPermissionMissingNotification(isLocation = false)
+            stopSelf()
+            return false
+        }
         val notif = buildTrackingNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            } else 0
-            ServiceCompat.startForeground(this, NOTIF_ID_TRACKING, notif, fgsType)
-        } else {
-            startForeground(NOTIF_ID_TRACKING, notif)
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (indoorMode) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                    } else 0
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                }
+                ServiceCompat.startForeground(this, NOTIF_ID_TRACKING, notif, fgsType)
+            } else {
+                startForeground(NOTIF_ID_TRACKING, notif)
+            }
+            true
+        }.getOrElse {
+            postPermissionMissingNotification(isLocation = !indoorMode)
+            stopSelf()
+            false
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun startLocationUpdates() {
+    private fun readLastKnownLocation(): Location? = runCatching {
+        val gps = runCatching { locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+        if (gps != null) gps
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { locationManager.getLastKnownLocation(LocationManager.FUSED_PROVIDER) }.getOrNull()
+        } else null
+    }.getOrNull()
+
+    /**
+     * Uses ONE authoritative location source per session to avoid interleaved timestamps
+     * and low-quality network fixes corrupting distance:
+     * GPS_PROVIDER by default; falls back to FUSED_PROVIDER only when GPS is unavailable.
+     * NETWORK_PROVIDER is NEVER fed into distance calculations.
+     */
+    @SuppressLint("MissingPermission")
+    private fun startSingleLocationSource() {
         val profile = prefs.current.gpsProfile
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER)
-            ) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.FUSED_PROVIDER,
-                    profile.intervalMs,
-                    profile.minDistanceM,
-                    this,
-                    Looper.getMainLooper()
-                )
-            }
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    profile.intervalMs,
-                    profile.minDistanceM,
-                    this,
-                    Looper.getMainLooper()
-                )
-            }
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    profile.intervalMs * 3,
-                    profile.minDistanceM * 2,
-                    this,
-                    Looper.getMainLooper()
-                )
+            when {
+                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> {
+                    locationManager.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER,
+                        profile.intervalMs,
+                        profile.minDistanceM,
+                        this,
+                        Looper.getMainLooper()
+                    )
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> {
+                    locationManager.requestLocationUpdates(
+                        LocationManager.FUSED_PROVIDER,
+                        profile.intervalMs,
+                        profile.minDistanceM,
+                        this,
+                        Looper.getMainLooper()
+                    )
+                }
             }
         }
     }
@@ -339,9 +498,15 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 val status = TrackingStateHolder.state.value.status
                 elapsedMs += dt
                 if (status == TrackingStatus.TRACKING) {
-                    movingMs += dt
+                    val curSpeed = TrackingStateHolder.state.value.currentSpeedMps
+                    val recentlyMoved = lastMovementTimeMs > 0L && (now - lastMovementTimeMs) <= 3500L
+                    val isMoving = if (indoorMode) recentlyMoved else (curSpeed >= currentType.minMoveSpeedMps || recentlyMoved)
+                    if (isMoving) {
+                        movingMs += dt
+                    }
                     tickIntervalPhase()
-                    val secSinceMove = (now - lastMovementTimeMs) / 1000L
+
+                    val secSinceMove = if (lastMovementTimeMs > 0L) (now - lastMovementTimeMs) / 1000L else 0L
                     if (!indoorMode && prefs.current.autoPauseEnabled && secSinceMove >= 10L && totalDistanceM > 35.0) {
                         autoPauseStreak++
                         if (autoPauseStreak >= 2) {
@@ -349,8 +514,75 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                         }
                     }
                 }
-                publishLiveState(currentSpeed = TrackingStateHolder.state.value.currentSpeedMps)
+
+                // Flush buffered track points & activity checkpoint to Room every 10 seconds
+                if (now - lastFlushMs >= FLUSH_INTERVAL_MS) {
+                    lastFlushMs = now
+                    flushToDatabase()
+                }
+
+                val publishRouteNow = (now - lastRoutePublishMs) >= ROUTE_PUBLISH_INTERVAL_MS || routePoints.size <= 5
+                publishLiveState(
+                    currentSpeed = TrackingStateHolder.state.value.currentSpeedMps,
+                    includeRoute = publishRouteNow
+                )
                 updateNotification()
+            }
+        }
+    }
+
+    private fun flushToDatabase() {
+        val actId = activeActivityId
+        if (actId <= 0L) return
+        val distSnap = totalDistanceM
+        val movSnap = movingMs
+        val elapSnap = elapsedMs
+        val calSnap = totalCalories
+        val gainSnap = elevation.totalGainM
+        val lossSnap = elevation.totalLossM
+        val stepsSnap = totalSteps
+        val cadSnap = latestCadence
+        val bestSnap = if (bestPaceSec == Double.MAX_VALUE) 0.0 else bestPaceSec
+        val routeSnap = if (routePoints.isNotEmpty()) {
+            FormatUtils.encodeRoute(RouteSimplifier.simplify(routePoints, 4.0))
+        } else "[]"
+
+        ioScope.launch {
+            val batch = pointsMutex.withLock {
+                if (pendingPoints.isEmpty()) emptyList()
+                else {
+                    val copy = pendingPoints.map { it.copy(activityId = actId) }
+                    pendingPoints.clear()
+                    copy
+                }
+            }
+            if (batch.isNotEmpty()) {
+                runCatching { db.activityDao().insertTrackPoints(batch) }
+            }
+            runCatching {
+                val existing = db.activityDao().getById(actId)
+                if (existing != null && existing.status == STATUS_IN_PROGRESS) {
+                    val avgPace = MetricsCalculator.paceSecPerKm(distSnap, movSnap)
+                    val avgSpeed = if (movSnap > 0L) distSnap / (movSnap / 1000.0) else 0.0
+                    db.activityDao().update(
+                        existing.copy(
+                            endTimeMs = System.currentTimeMillis(),
+                            movingDurationMs = movSnap,
+                            elapsedDurationMs = elapSnap,
+                            distanceMeters = distSnap,
+                            avgPaceSecPerKm = avgPace,
+                            bestPaceSecPerKm = bestSnap,
+                            avgSpeedMps = avgSpeed,
+                            caloriesKcal = calSnap,
+                            elevationGainM = gainSnap,
+                            elevationLossM = lossSnap,
+                            steps = stepsSnap,
+                            avgCadenceSpm = cadSnap,
+                            strideLengthM = if (stepsSnap > 10) distSnap / stepsSnap else 0.0,
+                            routeJson = routeSnap
+                        )
+                    )
+                }
             }
         }
     }
@@ -370,7 +602,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 val next = preset.steps[intervalStepIdx]
                 intervalRemainingSec = next.durationSec
                 vibrateSplit()
-                val chime = if (next.type == com.rsrunning.app.domain.IntervalPhaseType.HARD) R.raw.chime_interval_hard else R.raw.chime_interval_rest
+                val chime = if (next.type == IntervalPhaseType.HARD) R.raw.chime_interval_hard else R.raw.chime_interval_rest
                 ChimePlayer.play(this, chime)
                 speak(if (prefs.current.isFa) next.labelFa else next.labelEn)
             }
@@ -382,6 +614,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     override fun onLocationChanged(location: Location) {
         val status = TrackingStateHolder.state.value.status
         if (status == TrackingStatus.PAUSED || indoorMode) return
+
+        // Defense in depth: reject stray network provider fixes even if ever delivered
+        if (location.provider == LocationManager.NETWORK_PROVIDER) return
 
         if (location.accuracy <= 65f) {
             TrackingStateHolder.update {
@@ -409,7 +644,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
             maxRealisticSpeedMps = currentType.maxRealisticSpeedMps,
             speedAccuracyMps = speedAcc,
             imuMotionScale = imuMotionScale,
-            imuStationary = imuStationary
+            imuStationary = imuStationary,
+            elapsedRealtimeNanos = location.elapsedRealtimeNanos,
+            bearingDeg = if (location.hasBearing()) location.bearing else Float.NaN
         )
 
         if (!fix.accepted) {
@@ -463,7 +700,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
         if (distanceDeltaM > 0.0) {
             totalDistanceM += distanceDeltaM
-            lastMovementTimeMs = timestampMs
+            lastMovementTimeMs = System.currentTimeMillis()
             autoPauseStreak = 0
         }
 
@@ -498,21 +735,34 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 timeOffsetSec = ((timestampMs - startEpochMs) / 1000L).coerceAtLeast(0L)
             )
         )
-        TrackingStateHolder.rawPoints.add(
-            TrackPointEntity(
-                activityId = 0L,
-                lat = lat,
-                lon = lon,
-                altM = elevation.currentAltitudeM,
-                timestampMs = timestampMs,
-                accuracyM = accuracyM,
-                speedMps = speedMps.toFloat(),
-                cadenceSpm = latestCadence
-            )
+
+        val pointEntity = TrackPointEntity(
+            activityId = activeActivityId,
+            lat = lat,
+            lon = lon,
+            altM = elevation.currentAltitudeM,
+            timestampMs = timestampMs,
+            accuracyM = accuracyM,
+            speedMps = speedMps.toFloat(),
+            cadenceSpm = latestCadence
         )
+        ioScope.launch {
+            val shouldFlush = pointsMutex.withLock {
+                pendingPoints.add(pointEntity)
+                pendingPoints.size >= FLUSH_POINT_BATCH
+            }
+            if (shouldFlush) flushToDatabase()
+        }
 
         checkAutoSplit()
-        publishLiveState(currentSpeed = speedMps, lat = lat, lon = lon, accuracyM = accuracyM)
+        val now = System.currentTimeMillis()
+        publishLiveState(
+            currentSpeed = speedMps,
+            lat = lat,
+            lon = lon,
+            accuracyM = accuracyM,
+            includeRoute = (now - lastRoutePublishMs) >= ROUTE_PUBLISH_INTERVAL_MS || routePoints.size <= 5
+        )
     }
 
     private fun checkAutoSplit() {
@@ -525,6 +775,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     private fun triggerManualLap() {
         val segDist = (totalDistanceM - lastSplitDistanceM).coerceAtLeast(10.0)
         recordSplit(segDist)
+        publishLiveState(currentSpeed = TrackingStateHolder.state.value.currentSpeedMps, includeRoute = true)
     }
 
     private fun recordSplit(segDistanceM: Double) {
@@ -548,17 +799,25 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         if (prefs.current.hapticSplits) vibrateSplit()
         ChimePlayer.play(this, R.raw.chime_split)
         val unit = prefs.current.unitSystem
-        val paceSpoken = FormatUtils.formatPace(segPace, unit).replace(":", " minutes ")
-        speak(
-            if (prefs.current.isFa) "دور شماره ${split.index} کامل شد."
-            else "Split ${split.index} complete. Pace $paceSpoken seconds per ${if (unit.isImperial) "mile" else "kilometer"}."
-        )
+        val paceSecTotal = segPace.toInt().coerceAtLeast(0)
+        val paceMin = paceSecTotal / 60
+        val paceRemSec = paceSecTotal % 60
+        val distDisplay = String.format(Locale.US, "%.1f", if (unit.isImperial) totalDistanceM / 1609.344 else totalDistanceM / 1000.0)
+        val spoken = if (prefs.current.isFa) {
+            val unitWord = if (unit.isImperial) "مایل" else "کیلومتر"
+            "$unitWord ${split.index}، مسافت $distDisplay $unitWord، پیس $paceMin دقیقه و $paceRemSec ثانیه"
+        } else {
+            val unitWord = if (unit.isImperial) "mile" else "kilometer"
+            "Split ${split.index} complete. Distance $distDisplay ${unitWord}s. Pace $paceMin minutes $paceRemSec seconds per $unitWord."
+        }
+        speak(spoken)
     }
 
     private fun postSplitNotification(split: LiveSplit) {
         val unit = prefs.current.unitSystem
         val title = if (prefs.current.isFa) "اسپلیت ${split.index} تکمیل شد" else "Split ${split.index} Complete"
-        val body = "${FormatUtils.formatDistanceWithUnit(totalDistanceM, unit)} • ${FormatUtils.formatPaceWithUnit(split.paceSecPerKm, unit)} • ${FormatUtils.formatDuration(movingMs)}"
+        val body = "${FormatUtils.formatDistanceWithUnit(totalDistanceM, unit)} • " +
+            "${FormatUtils.formatPaceWithUnit(split.paceSecPerKm, unit)} • ${FormatUtils.formatDuration(movingMs)}"
         val notif = NotificationCompat.Builder(this, NotificationChannels.SPLITS)
             .setSmallIcon(R.drawable.ic_notif_run)
             .setContentTitle(title)
@@ -570,7 +829,38 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         nm.notify(NOTIF_ID_SPLIT + (split.index % 5), notif)
     }
 
+    private fun postPermissionMissingNotification(isLocation: Boolean) {
+        val isFa = prefs.current.isFa
+        val title = if (isFa) "مجوز لازم فعال نیست" else "Tracking Permission Missing"
+        val body = if (isLocation) {
+            if (isFa) "برای ردیابی مسیر، دسترسی موقعیت مکانی را فعال کنید." else "Grant location permission to start outdoor GPS tracking."
+        } else {
+            if (isFa) "برای حالت داخل سالن، دسترسی فعالیت بدنی را فعال کنید." else "Grant activity recognition permission for indoor tracking."
+        }
+        val notif = NotificationCompat.Builder(this, NotificationChannels.SPLITS)
+            .setSmallIcon(R.drawable.ic_notif_run)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID_PERM, notif)
+    }
+
+    private fun postMissingFaTtsNotification() {
+        val notif = NotificationCompat.Builder(this, NotificationChannels.SPLITS)
+            .setSmallIcon(R.drawable.ic_notif_run)
+            .setContentTitle("بسته صدای فارسی نصب نیست")
+            .setContentText("برای مربی صوتی فارسی، صدای Persian را در تنظیمات Text-to-Speech گوشی نصب کنید. فعلاً از صدای انگلیسی استفاده می‌شود.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID_TTS, notif)
+    }
+
     private fun pauseTracking(isAuto: Boolean) {
+        flushToDatabase()
+        publishLiveState(currentSpeed = 0.0, includeRoute = true)
         TrackingStateHolder.update {
             it.copy(status = if (isAuto) TrackingStatus.AUTO_PAUSED else TrackingStatus.PAUSED, currentSpeedMps = 0.0)
         }
@@ -592,6 +882,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     private fun stopTrackingService() {
         timerJob?.cancel()
+        flushToDatabase()
+        publishLiveState(currentSpeed = 0.0, includeRoute = true)
         sensorFusion.stop()
         runCatching { locationManager.removeUpdates(this) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -606,8 +898,13 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         currentSpeed: Double,
         lat: Double? = TrackingStateHolder.state.value.currentLat,
         lon: Double? = TrackingStateHolder.state.value.currentLon,
-        accuracyM: Float = TrackingStateHolder.state.value.gpsAccuracyM
+        accuracyM: Float = TrackingStateHolder.state.value.gpsAccuracyM,
+        includeRoute: Boolean = false
     ) {
+        if (includeRoute) {
+            publishedRoute = routePoints.toList()
+            lastRoutePublishMs = System.currentTimeMillis()
+        }
         val avgPace = MetricsCalculator.paceSecPerKm(totalDistanceM, movingMs)
         val rollingAvgSpeed = if (rollingSpeeds.isNotEmpty()) rollingSpeeds.map { it.second }.average() else currentSpeed
         val curPace = if (rollingAvgSpeed > 0.35) (1000.0 / rollingAvgSpeed).coerceIn(90.0, 2400.0) else 0.0
@@ -636,7 +933,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
                 gpsAccuracyM = accuracyM,
                 currentLat = lat,
                 currentLon = lon,
-                routePoints = routePoints.toList(),
+                routePoints = if (includeRoute) publishedRoute else it.routePoints,
                 splits = splits.toList(),
                 isPrPace = isPrPace,
                 gpsConfidencePct = kalman.lastConfidencePct,
@@ -684,7 +981,8 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
         val title = "${st.activityType.label(isFa)} • ${FormatUtils.formatDistanceWithUnit(st.distanceMeters, unit)}" +
             if (isPaused) (if (isFa) " (متوقف)" else " (Paused)") else intervalInfo
-        val text = "${FormatUtils.formatDuration(st.movingDurationMs)}  •  ${FormatUtils.formatPaceWithUnit(st.avgPaceSecPerKm, unit)}  •  ${FormatUtils.formatCalories(st.caloriesKcal)}"
+        val text = "${FormatUtils.formatDuration(st.movingDurationMs)}  •  " +
+            "${FormatUtils.formatPaceWithUnit(st.avgPaceSecPerKm, unit)}  •  ${FormatUtils.formatCalories(st.caloriesKcal)}"
 
         return NotificationCompat.Builder(this, NotificationChannels.TRACKING)
             .setSmallIcon(R.drawable.ic_notif_run)
@@ -707,8 +1005,7 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
 
     private fun vibrateSplit() {
         runCatching {
-            val vib = getVibrator()
-            vib.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 160), -1))
+            getVibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 160), -1))
         }
     }
 
@@ -731,15 +1028,18 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rs_coach_${System.currentTimeMillis()}")
     }
 
+    @SuppressLint("WakelockTimeout")
     private fun acquireWakeLock() {
+        releaseWakeLock()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rsrunning:tracking").apply {
-            acquire(6 * 60 * 60 * 1000L)
+            // Held for the full active workout (even ultras > 6h) and strictly released on stop/destroy
+            acquire()
         }
     }
 
     private fun releaseWakeLock() {
-        wakeLock?.let { if (it.isHeld) it.release() }
+        runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
         wakeLock = null
     }
 
@@ -749,11 +1049,19 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     }
 
     override fun onDestroy() {
-        timerJob?.cancel()
-        sensorFusion.stop()
-        tts?.shutdown()
-        releaseWakeLock()
-        serviceScope.cancel()
+        try {
+            timerJob?.cancel()
+            flushToDatabase()
+            sensorFusion.stop()
+            runCatching { locationManager.removeUpdates(this) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                gnssCallback?.let { runCatching { locationManager.unregisterGnssStatusCallback(it) } }
+            }
+            tts?.shutdown()
+        } finally {
+            releaseWakeLock()
+            serviceScope.cancel()
+        }
         super.onDestroy()
     }
 
@@ -763,6 +1071,9 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
     companion object {
+        const val STATUS_IN_PROGRESS = "IN_PROGRESS"
+        const val STATUS_COMPLETED = "COMPLETED"
+
         const val ACTION_START = "com.rsrunning.app.ACTION_START"
         const val ACTION_PAUSE = "com.rsrunning.app.ACTION_PAUSE"
         const val ACTION_RESUME = "com.rsrunning.app.ACTION_RESUME"
@@ -771,16 +1082,30 @@ class TrackingForegroundService : LifecycleService(), LocationListener, TextToSp
         const val EXTRA_ACTIVITY_TYPE = "extra_activity_type"
         const val EXTRA_INDOOR_MODE = "extra_indoor_mode"
         const val EXTRA_INTERVAL_PRESET_ID = "extra_interval_preset_id"
+        const val EXTRA_RESUME_ACTIVITY_ID = "extra_resume_activity_id"
+
+        private const val FLUSH_INTERVAL_MS = 10_000L
+        private const val FLUSH_POINT_BATCH = 20
+        private const val ROUTE_PUBLISH_INTERVAL_MS = 5_000L
 
         private const val NOTIF_ID_TRACKING = 2001
         private const val NOTIF_ID_SPLIT = 2100
+        private const val NOTIF_ID_PERM = 2190
+        private const val NOTIF_ID_TTS = 2191
 
-        fun start(context: Context, type: ActivityType, indoorMode: Boolean, presetId: String? = null) {
+        fun start(
+            context: Context,
+            type: ActivityType,
+            indoorMode: Boolean,
+            presetId: String? = null,
+            resumeActivityId: Long = 0L
+        ) {
             val intent = Intent(context, TrackingForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_ACTIVITY_TYPE, type.id)
                 putExtra(EXTRA_INDOOR_MODE, indoorMode)
                 if (!presetId.isNullOrBlank()) putExtra(EXTRA_INTERVAL_PRESET_ID, presetId)
+                if (resumeActivityId > 0L) putExtra(EXTRA_RESUME_ACTIVITY_ID, resumeActivityId)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

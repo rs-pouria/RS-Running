@@ -65,10 +65,12 @@ class MainActivity : ComponentActivity() {
             val liveState by viewModel.liveState.collectAsState()
             val pedometer by viewModel.pedometerState.collectAsState()
             val recentDailySteps by viewModel.recentDailySteps.collectAsState()
+            val unfinishedWorkout by viewModel.unfinishedWorkout.collectAsState()
 
             var currentTab by remember { mutableStateOf(NavTab.HOME) }
             var selectedActivityId by remember { mutableStateOf<Long?>(null) }
             var showPedometer by remember { mutableStateOf(false) }
+            var hasAutoBackupFolder by remember { mutableStateOf(viewModel.prefs.autoBackupFolderUri.isNotBlank()) }
             val hazeState = remember { HazeState() }
 
             val hasActivityPermission = {
@@ -87,6 +89,51 @@ class MainActivity : ComponentActivity() {
                     hasActivityPermission()
                 ) {
                     viewModel.startPedometer()
+                }
+            }
+
+            val backupExportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.exportBackupToUri(uri) { ok ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) (if (settings.isFa) "پشتیبان کامل ذخیره شد!" else "Full backup saved!")
+                            else (if (settings.isFa) "خطا در ذخیره پشتیبان." else "Backup failed."),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+
+            val backupImportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.restoreBackupFromUri(uri) { summary ->
+                        val msg = if (summary != null) {
+                            if (settings.isFa) "بازیابی موفق: ${summary.activitiesCount} تمرین، ${summary.dailyStepsCount} روز قدم."
+                            else "Restored ${summary.activitiesCount} workouts, ${summary.dailyStepsCount} step days."
+                        } else {
+                            if (settings.isFa) "فایل پشتیبان معتبر نیست." else "Invalid backup file."
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
+            val autoBackupTreeLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocumentTree()
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.setAutoBackupFolder(uri)
+                    hasAutoBackupFolder = true
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (settings.isFa) "بکاپ هفتگی لوکال فعال شد!" else "Weekly local backup enabled!",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
 
@@ -238,7 +285,19 @@ class MainActivity : ComponentActivity() {
                                                     if (!hasActivityPermission()) requestRuntimePermissions()
                                                     showPedometer = true
                                                 },
-                                                onMarkNotificationsRead = viewModel::markAllNotificationsRead
+                                                onMarkNotificationsRead = viewModel::markAllNotificationsRead,
+                                                unfinishedWorkout = if (liveState.status == TrackingStatus.IDLE) unfinishedWorkout else null,
+                                                onResumeUnfinished = { act ->
+                                                    requestRuntimePermissions()
+                                                    viewModel.resumeUnfinishedWorkout(act)
+                                                    currentTab = NavTab.TRACK
+                                                },
+                                                onSaveUnfinished = { act ->
+                                                    viewModel.saveUnfinishedWorkout(act) { savedId ->
+                                                        selectedActivityId = savedId
+                                                    }
+                                                },
+                                                onDiscardUnfinished = viewModel::discardUnfinishedWorkout
                                             )
                                             NavTab.ACTIVITY -> ActivityFeedScreen(
                                                 settings = settings,
@@ -250,7 +309,9 @@ class MainActivity : ComponentActivity() {
                                                 onExportGpx = viewModel::exportGpx,
                                                 onDelete = viewModel::deleteActivity,
                                                 onImportGpx = { gpxPickerLauncher.launch(arrayOf("*/*")) },
-                                                onExportBackup = viewModel::exportAllJson
+                                                onExportBackup = {
+                                                    backupExportLauncher.launch("RS-Running-Backup-${System.currentTimeMillis() / 1000}.json")
+                                                }
                                             )
                                             NavTab.TRACK -> LiveTrackScreen(
                                                 settings = settings,
@@ -293,12 +354,21 @@ class MainActivity : ComponentActivity() {
                                                 onUpdateSettings = viewModel::updateSettings,
                                                 onAddGear = viewModel::addGear,
                                                 onDeleteGear = viewModel::deleteGear,
-                                                onExportJson = viewModel::exportAllJson,
+                                                onExportJson = {
+                                                    backupExportLauncher.launch("RS-Running-Backup-${System.currentTimeMillis() / 1000}.json")
+                                                },
                                                 onResetAllData = viewModel::resetAllData,
                                                 onOpenPedometer = {
                                                     if (!hasActivityPermission()) requestRuntimePermissions()
                                                     showPedometer = true
-                                                }
+                                                },
+                                                onImportJson = {
+                                                    backupImportLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                                                },
+                                                onPickAutoBackupFolder = {
+                                                    autoBackupTreeLauncher.launch(null)
+                                                },
+                                                hasAutoBackupFolder = hasAutoBackupFolder
                                             )
                                         }
                                     }

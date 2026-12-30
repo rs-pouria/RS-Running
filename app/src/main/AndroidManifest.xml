@@ -65,11 +65,11 @@
             </intent-filter>
         </activity>
 
-        <!-- High-precision background GPS tracking Foreground Service -->
+        <!-- High-precision background GPS / indoor health tracking Foreground Service -->
         <service
             android:name=".service.TrackingForegroundService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|health" />
 
         <!-- Always-on accurate Daily Pedometer Foreground Service -->
         <service

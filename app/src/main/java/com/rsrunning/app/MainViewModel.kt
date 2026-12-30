@@ -22,19 +22,24 @@ import com.rsrunning.app.domain.TrainingLoadReport
 import com.rsrunning.app.service.PedometerService
 import com.rsrunning.app.service.ReminderReceiver
 import com.rsrunning.app.service.TrackingForegroundService
+import com.rsrunning.app.service.WeeklyBackupWorker
 import com.rsrunning.app.tracking.DailyPedometerState
 import com.rsrunning.app.tracking.MetricsCalculator
 import com.rsrunning.app.tracking.PedometerStateHolder
 import com.rsrunning.app.tracking.RouteSimplifier
 import com.rsrunning.app.tracking.TrackingStateHolder
+import com.rsrunning.app.util.BackupManager
+import com.rsrunning.app.util.BackupRestoreSummary
 import com.rsrunning.app.util.FormatUtils
 import com.rsrunning.app.util.GpxExporter
 import com.rsrunning.app.util.GpxImporter
 import com.rsrunning.app.util.SummaryCardGenerator
 import com.rsrunning.app.widget.WidgetRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -48,6 +53,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<UserSettings> = prefs.settings
     val liveState: StateFlow<LiveTrackingState> = TrackingStateHolder.state
     val pedometerState: StateFlow<DailyPedometerState> = PedometerStateHolder.state
+
+    private val _unfinishedWorkout = MutableStateFlow<ActivityEntity?>(null)
+    val unfinishedWorkout: StateFlow<ActivityEntity?> = _unfinishedWorkout.asStateFlow()
 
     val recentDailySteps: StateFlow<List<DailyStepsEntity>> = db.dailyStepsDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -99,6 +107,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { LegacyCleanup.purgeLegacySamplesIfNeeded(db, prefs) }
+            runCatching {
+                val pending = db.activityDao().getLatestInProgress()
+                if (pending != null && TrackingStateHolder.state.value.status == com.rsrunning.app.domain.TrackingStatus.IDLE) {
+                    _unfinishedWorkout.value = pending
+                }
+            }
             runCatching {
                 val saved = db.dailyStepsDao().getByDate(PedometerService.currentDateKey())
                 if (saved != null && PedometerStateHolder.state.value.steps == 0) {
@@ -240,60 +254,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onSaved: (Long) -> Unit
     ) {
         val st = TrackingStateHolder.state.value
-        val pointsSnapshot = TrackingStateHolder.rawPoints.toList()
+        val existingId = TrackingStateHolder.activeActivityId
         TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_STOP)
 
         viewModelScope.launch(Dispatchers.IO) {
+            // Give the service flush coroutine a brief moment to commit the final batch
+            kotlinx.coroutines.delay(250L)
+
             val dist = st.distanceMeters.coerceAtLeast(0.0)
             val movMs = st.movingDurationMs.coerceAtLeast(1000L)
             val avgPace = MetricsCalculator.paceSecPerKm(dist, movMs)
             val avgSpeed = dist / (movMs / 1000.0)
             val bestPace = if (st.bestPaceSecPerKm > 0.0) st.bestPaceSecPerKm else avgPace
 
-            val isLongest = checkAndUpdatePr("LONGEST_RUN", dist, null, higherIsBetter = true)
-            val isClimb = checkAndUpdatePr("MOST_ELEVATION", st.elevationGainM, null, higherIsBetter = true)
+            val isLongest = checkAndUpdatePr("LONGEST_RUN", dist, existingId.takeIf { it > 0L }, higherIsBetter = true)
+            val isClimb = checkAndUpdatePr("MOST_ELEVATION", st.elevationGainM, existingId.takeIf { it > 0L }, higherIsBetter = true)
             var isFast = false
             if (st.activityType == ActivityType.RUN || st.activityType == ActivityType.TRAIL) {
-                if (dist >= 1000.0) isFast = checkAndUpdatePr("FASTEST_1K", bestPace, null, higherIsBetter = false) || isFast
-                if (dist >= 5000.0) isFast = checkAndUpdatePr("FASTEST_5K", avgPace * 5.0, null, higherIsBetter = false) || isFast
-                if (dist >= 10_000.0) isFast = checkAndUpdatePr("FASTEST_10K", avgPace * 10.0, null, higherIsBetter = false) || isFast
-                if (dist >= 21_097.0) isFast = checkAndUpdatePr("FASTEST_HALF", avgPace * 21.097, null, higherIsBetter = false) || isFast
+                if (dist >= 1000.0) isFast = checkAndUpdatePr("FASTEST_1K", bestPace, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
+                if (dist >= 5000.0) isFast = checkAndUpdatePr("FASTEST_5K", avgPace * 5.0, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
+                if (dist >= 10_000.0) isFast = checkAndUpdatePr("FASTEST_10K", avgPace * 10.0, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
+                if (dist >= 21_097.0) isFast = checkAndUpdatePr("FASTEST_HALF", avgPace * 21.097, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
             }
             val isPr = isLongest || isClimb || isFast
 
-            val activityId = db.activityDao().insert(
-                ActivityEntity(
-                    title = title.ifBlank { "${st.activityType.label(prefs.current.isFa)}" },
-                    notes = notes,
-                    type = st.activityType.id,
-                    startTimeMs = st.startTimeMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                    endTimeMs = System.currentTimeMillis(),
-                    movingDurationMs = movMs,
-                    elapsedDurationMs = st.elapsedDurationMs.coerceAtLeast(movMs),
-                    distanceMeters = dist,
-                    avgPaceSecPerKm = avgPace,
-                    bestPaceSecPerKm = bestPace,
-                    avgSpeedMps = avgSpeed,
-                    caloriesKcal = st.caloriesKcal,
-                    elevationGainM = st.elevationGainM,
-                    elevationLossM = st.elevationLossM,
-                    steps = st.steps,
-                    avgCadenceSpm = st.cadenceSpm,
-                    strideLengthM = st.strideLengthM,
-                    weatherTempC = st.weatherTempC ?: 0,
-                    shoeId = shoeId,
-                    effortRating = effortRating,
-                    isPersonalRecord = isPr,
-                    isSample = false,
-                    routeJson = FormatUtils.encodeRoute(RouteSimplifier.simplify(st.routePoints, 3.5))
-                )
+            val finalEntity = ActivityEntity(
+                id = if (existingId > 0L) existingId else 0L,
+                title = title.ifBlank { st.activityType.label(prefs.current.isFa) },
+                notes = notes,
+                type = st.activityType.id,
+                startTimeMs = st.startTimeMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                endTimeMs = System.currentTimeMillis(),
+                movingDurationMs = movMs,
+                elapsedDurationMs = st.elapsedDurationMs.coerceAtLeast(movMs),
+                distanceMeters = dist,
+                avgPaceSecPerKm = avgPace,
+                bestPaceSecPerKm = bestPace,
+                avgSpeedMps = avgSpeed,
+                caloriesKcal = st.caloriesKcal,
+                elevationGainM = st.elevationGainM,
+                elevationLossM = st.elevationLossM,
+                steps = st.steps,
+                avgCadenceSpm = st.cadenceSpm,
+                strideLengthM = st.strideLengthM,
+                weatherTempC = st.weatherTempC ?: 0,
+                shoeId = shoeId,
+                effortRating = effortRating,
+                isPersonalRecord = isPr,
+                isSample = false,
+                routeJson = FormatUtils.encodeRoute(RouteSimplifier.simplify(st.routePoints, 3.5)),
+                status = TrackingForegroundService.STATUS_COMPLETED
             )
 
-            if (pointsSnapshot.isNotEmpty()) {
-                db.activityDao().insertTrackPoints(
-                    pointsSnapshot.map { it.copy(activityId = activityId) }
-                )
+            val activityId = if (existingId > 0L && db.activityDao().getById(existingId) != null) {
+                db.activityDao().update(finalEntity)
+                existingId
+            } else {
+                db.activityDao().insert(finalEntity.copy(id = 0L))
             }
+
             if (st.splits.isNotEmpty()) {
                 db.activityDao().insertSplits(
                     st.splits.map {
@@ -324,14 +343,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
+            _unfinishedWorkout.value = null
             TrackingStateHolder.reset(st.activityType)
             launch(Dispatchers.Main) { onSaved(activityId) }
         }
     }
 
+    fun resumeUnfinishedWorkout(activity: ActivityEntity) {
+        _unfinishedWorkout.value = null
+        TrackingForegroundService.start(
+            context = app,
+            type = ActivityType.fromId(activity.type),
+            indoorMode = prefs.current.indoorSensorMode,
+            resumeActivityId = activity.id
+        )
+    }
+
+    fun saveUnfinishedWorkout(activity: ActivityEntity, onSaved: (Long) -> Unit) {
+        _unfinishedWorkout.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val pts = db.activityDao().getTrackPoints(activity.id)
+            val route = pts.map {
+                com.rsrunning.app.domain.RouteLatLon(
+                    lat = it.lat,
+                    lon = it.lon,
+                    altM = it.altM,
+                    paceSecPerKm = if (it.speedMps > 0.35f) 1000.0 / it.speedMps else 0.0,
+                    timeOffsetSec = ((it.timestampMs - activity.startTimeMs) / 1000L).coerceAtLeast(0L)
+                )
+            }
+            db.activityDao().update(
+                activity.copy(
+                    status = TrackingForegroundService.STATUS_COMPLETED,
+                    routeJson = if (route.isNotEmpty()) FormatUtils.encodeRoute(RouteSimplifier.simplify(route, 3.5)) else activity.routeJson
+                )
+            )
+            launch(Dispatchers.Main) { onSaved(activity.id) }
+        }
+    }
+
+    fun discardUnfinishedWorkout(activity: ActivityEntity) {
+        _unfinishedWorkout.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            db.activityDao().deleteById(activity.id)
+        }
+    }
+
     fun discardWorkout() {
+        val existingId = TrackingStateHolder.activeActivityId
         TrackingForegroundService.sendAction(app, TrackingForegroundService.ACTION_STOP)
         TrackingStateHolder.reset()
+        _unfinishedWorkout.value = null
+        if (existingId > 0L) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val row = db.activityDao().getById(existingId)
+                if (row != null && row.status == TrackingForegroundService.STATUS_IN_PROGRESS) {
+                    db.activityDao().deleteById(existingId)
+                }
+            }
+        }
     }
 
     private suspend fun checkAndUpdatePr(
@@ -436,10 +506,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportAllJson() {
         viewModelScope.launch(Dispatchers.IO) {
-            val list = db.activityDao().getAll()
+            val json = BackupManager.exportToJsonString(db, prefs.current)
+            val file = java.io.File(app.cacheDir, "rs_running_exports").apply { mkdirs() }
+                .let { java.io.File(it, "RS-Running-Backup-v2.json") }
+            file.writeText(json, Charsets.UTF_8)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                app,
+                "${app.packageName}.fileprovider",
+                file
+            )
             launch(Dispatchers.Main) {
-                GpxExporter.shareJsonBackup(app, list)
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = android.content.Intent.createChooser(intent, "Backup RS Running JSON").apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { app.startActivity(chooser) }
             }
+        }
+    }
+
+    fun exportBackupToUri(uri: android.net.Uri, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = BackupManager.writeBackupToUri(app, uri, db, prefs.current)
+            launch(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    fun restoreBackupFromUri(uri: android.net.Uri, onDone: (BackupRestoreSummary?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = BackupManager.restoreFromUri(app, uri, db, prefs, replaceExisting = false)
+            launch(Dispatchers.Main) { onDone(summary) }
+        }
+    }
+
+    fun setAutoBackupFolder(uri: android.net.Uri?) {
+        if (uri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                app.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            prefs.autoBackupFolderUri = uri.toString()
+            WeeklyBackupWorker.schedule(app)
+        } else {
+            prefs.autoBackupFolderUri = ""
+            WeeklyBackupWorker.cancel(app)
         }
     }
 }
