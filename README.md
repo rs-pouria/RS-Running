@@ -1,31 +1,33 @@
 <div align="center">
 
-<img src="docs/screenshots/app-icon.png" alt="RS Running Logo" width="108" />
+<img src="docs/screenshots/app-icon.png" alt="RS Running Logo" width="104" />
 
 # RS Running
 
-**تجربه‌ای دقیق، چشم‌نواز و کاملاً محلی برای قدم‌شماری، پیاده‌روی و دویدن**
+**اپلیکیشن متن‌باز، فوق‌دقیق و کاملاً محلی برای قدم‌شماری، پیاده‌روی و دویدن**
 
 <p>
-  <img src="https://img.shields.io/badge/Version-4.0.0-E8C468?style=flat-square&labelColor=14161A" alt="Version 4.0.0" />
-  <img src="https://img.shields.io/badge/Android-8.0%2B-D2D8E2?style=flat-square&labelColor=14161A" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/100%25%20Local-بدون%20کلود-7AE5B5?style=flat-square&labelColor=14161A" alt="100% Local" />
+  <a href="https://github.com/rs-pouria/RS-Running/releases/tag/v4.1.0"><img src="https://img.shields.io/badge/Version-4.1.0-E8C468?style=flat-square&labelColor=14161A" alt="Version 4.1.0" /></a>
+  <a href="https://github.com/rs-pouria/RS-Running/actions/workflows/ci-release.yml"><img src="https://github.com/rs-pouria/RS-Running/actions/workflows/ci-release.yml/badge.svg?branch=main" alt="CI Status" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315-D2D8E2?style=flat-square&labelColor=14161A" alt="Android 8.0-15" />
+  <img src="https://img.shields.io/badge/Privacy-100%25%20Local-7AE5B5?style=flat-square&labelColor=14161A" alt="100% Local" />
+  <img src="https://img.shields.io/badge/Tests-28%2F28%20Passing-7AE5B5?style=flat-square&labelColor=14161A" alt="28/28 Tests" />
   <img src="https://img.shields.io/badge/License-MIT-F6F8FB?style=flat-square&labelColor=14161A" alt="MIT License" />
 </p>
 
 <br />
 
-<a href="https://github.com/rs-pouria/RS-Running/releases/download/v4.0.0/RS-Running-v4.0.0-release.apk">
-  <img src="https://img.shields.io/badge/دانلود%20مستقیم%20APK-v4.0.0%20%7C%209.1%20MB-E8C468?style=for-the-badge&logo=android&logoColor=14161A&labelColor=14161A" alt="Download RS Running v4.0.0 APK" />
+<a href="https://github.com/rs-pouria/RS-Running/releases/download/v4.1.0/RS-Running-v4.1.0-release.apk">
+  <img src="https://img.shields.io/badge/دانلود%20مستقیم%20APK-v4.1.0%20%7C%20امضاشده-E8C468?style=for-the-badge&logo=android&logoColor=14161A&labelColor=14161A" alt="Download RS Running v4.1.0 APK" />
 </a>
 &nbsp;&nbsp;
-<a href="https://github.com/rs-pouria/RS-Running/releases/tag/v4.0.0">
-  <img src="https://img.shields.io/badge/مشاهده%20ریلیز-تغییرات%20نسخه-F6F8FB?style=for-the-badge&logo=github&logoColor=F6F8FB&labelColor=252930" alt="View Release v4.0.0" />
+<a href="https://github.com/rs-pouria/RS-Running/releases/tag/v4.1.0">
+  <img src="https://img.shields.io/badge/صفحه%20ریلیز-تغییرات%20و%20چک‌سام-F6F8FB?style=for-the-badge&logo=github&logoColor=F6F8FB&labelColor=252930" alt="Release v4.1.0" />
 </a>
 
 <br /><br />
 
-<img src="docs/screenshots/v4-pedometer.jpg" alt="RS Running v4.0 — قدم‌شمار دقیق و ۴ تم شیشه مایع" width="100%" />
+<img src="docs/screenshots/v41-hero.jpg" alt="RS Running v4.1 — دقت، حریم خصوصی و شیشه مایع" width="100%" />
 
 </div>
 
@@ -33,50 +35,42 @@
 
 <div dir="rtl">
 
-## درباره RS Running
+## معرفی پروژه
 
-**RS Running** یک اپلیکیشن رایگان، متن‌باز و بدون تبلیغات است که برای ورزشکارانی ساخته شده که به **دقت واقعی، سرعت بالا، زیبایی طراحی و حفظ کامل حریم خصوصی** اهمیت می‌دهند. تمامی قدم‌ها، مسیرها، رکوردها و تحلیل‌های تمرینی شما فقط روی **گوشی خودتان** ذخیره می‌شوند؛ بدون نیاز به ساخت حساب کاربری، اتصال به فضای ابری یا پرداخت اشتراک.
+**RS Running** یک ردیاب ورزشی رایگان، متن‌باز و بدون تبلیغات برای اندروید است که با هدف **دقت اندازه‌گیری در سطح حرفه‌ای، امنیت کامل داده‌های کاربر و تجربه بصری شیشه مایع (Liquid Glass)** طراحی شده است.
+
+در این اپلیکیشن هیچ سرور، حساب کاربری یا اشتراک پولی وجود ندارد؛ گوشی شما تنها پایگاه‌داده شماست. تمام تمرین‌ها، نقاط GPS، قدم‌های روزانه، رکوردها و تحلیل‌های مربی هوشمند با پشتیبان‌گیری نسخه‌دار و ذخیره مقاوم در برابر کرش، **۱۰۰٪ روی دستگاه خودتان** نگهداری می‌شوند.
 
 <br />
 
-## امکانات کلیدی
+## تازه‌های نسخه `4.1.0` — مقاوم‌سازی مهندسی و امنیت داده
 
-<table>
+<table width="100%">
   <tr>
     <td width="50%" valign="top">
-      <h3>👣 قدم‌شمار دقیق همیشه فعال</h3>
-      <p>بهره‌گیری از سنسور سخت‌افزاری گوشی با حافظه امن در برابر ریستارت و تغییر روز. الگوریتم ضد لرزش چندمرحله‌ای تکان‌های دست، جیب و لرزش ماشین را حذف می‌کند و همراه با <b>کالیبراسیون طول گام</b>، تنظیم حساسیت و <b>گزارش ۷ روز گذشته</b> کار می‌کند.</p>
+      <h3>🛡️ امنیت کامل داده (Zero Data Loss)</h3>
+      <ul>
+        <li><b>حذف کامل مهاجرت مخرب Room:</b> فعال‌سازی <code>exportSchema</code> و مهاجرت‌های صریح و ایمن برای حفظ همیشگی تاریخچه تمرین‌ها.</li>
+        <li><b>ذخیره زنده حین دویدن:</b> ثبت فوری وضعیت <code>IN_PROGRESS</code> و ذخیره دسته‌ای نقاط مسیر هر ۱۰ ثانیه یا ۲۰ نقطه؛ بازیابی خودکار پس از بسته شدن اپ توسط سیستم (<code>START_STICKY</code>).</li>
+        <li><b>بکاپ و بازیابی کامل JSON v2:</b> اکسپورت و بازیابی تراکنشی همه‌ی جدول‌ها و تنظیمات با SAF، به‌همراه بکاپ هفتگی محلی با WorkManager.</li>
+        <li><b>مهاجرت تنظیمات به DataStore:</b> انتقال خودکار و یک‌باره از <code>SharedPreferences</code> با قوانین صریح عدم ارسال ابری.</li>
+      </ul>
     </td>
     <td width="50%" valign="top">
-      <h3>🛰️ ردیابی دقیق مسیر و سرعت</h3>
-      <p>ترکیب هوشمند GPS، شتاب‌سنج و سرعت داپلر برای ثبت نرم و واقعی مسیرهای پیاده‌روی، دویدن، تریل، کوهپیمایی و دوچرخه‌سواری. نقاط پرت، نویز و مسافت‌های کاذب هنگام توقف به‌صورت خودکار فیلتر می‌شوند.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🧠 مربی هوشمند و اینتروال صوتی</h3>
-      <p>تحلیل علمی <b>آمادگی (CTL)</b>، <b>خستگی (ATL)</b> و <b>فرم مسابقه (TSB)</b>، بررسی تعادل <b>۸۰/۲۰</b>، هشدار افزایش بیش از ۱۰٪ حجم هفتگی، محاسبه <b>VDOT</b> و پیش‌بینی زمان مسابقه (۵K تا ماراتن) همراه با راهنمای صوتی.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>✨ شیشه مایع واقعی (Liquid Glass)</h3>
-      <p>طراحی مدرن با بلور زنده پس‌زمینه (<b>Haze</b>)، انعکاس نوری متحرک روی کارت‌های اصلی، بازخورد لمس فنری و بهینه‌سازی روان برای اجرای بدون افت فریم روی اندروید ۸ تا ۱۵.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🗺️ نقشه زنده هماهنگ با تم</h3>
-      <p>نمایش خیابان‌ها و مسیر واقعی با رنگ‌بندی هم‌خوان با تم انتخابی، انتخاب میان سه لایه نقشه (تاریک، استاندارد و توپوگرافی) و امکان باز کردن مستقیم مسیر در <b>گوگل مپ</b>.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🎧 بازخورد صوتی، ویجت و GPX</h3>
-      <p>۴ افکت صوتی شیشه‌ای اختصاصی برای اسپلیت، فازهای اینتروال و تکمیل هدف روزانه؛ ویجت‌های صفحه اصلی، یادآور استریک، ردیاب عمر کفش، کارت اشتراک‌گذاری، ثبت دستی تمرین و ورود/خروج <b>GPX 1.1</b>.</p>
+      <h3>🛰️ موتور ردیابی ENU Kalman نسل جدید</h3>
+      <ul>
+        <li><b>فیلتر کالمن ۴حالته سرعت ثابت:</b> تخمین هم‌زمان موقعیت و سرعت <code>[x, y, vx, vy]</code> در مختصات متریک محلی ENU با ادغام بردار سرعت داپلر.</li>
+        <li><b>زمان یکنواخت (Monotonic Clock):</b> استفاده از <code>elapsedRealtimeNanos</code> برای مصونیت کامل در برابر پرش ساعت سیستم.</li>
+        <li><b>تک‌منبع موقعیت دقیق:</b> استفاده انحصاری از GPS در فضای باز (بدون آلوده شدن مسافت توسط موقعیت شبکه).</li>
+        <li><b>زمان حرکت واقعی و TTS کامل فارسی:</b> محاسبه دقیق توقف‌ها، کاهش مصرف باتری در مسیرهای طولانی و اعلام فارسی شماره دور، مسافت و پیس.</li>
+      </ul>
     </td>
   </tr>
 </table>
 
 <br />
 
-## گالری تصاویر
+## ویترین امکانات و معماری بصری
 
 </div>
 
@@ -84,22 +78,22 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/v3-hero.jpg" alt="طراحی شیشه مایع" width="100%" />
-      <br /><sub><b>رابط کاربری شیشه مایع</b> — شفافیت هوشمند و داشبورد واقعی</sub>
+      <img src="docs/screenshots/v41-safety.jpg" alt="امنیت داده و بازیابی تمرین ناتمام" width="100%" />
+      <br /><sub><b>امنیت داده و بازیابی ضد کرش</b> — Room v3، بکاپ JSON v2 و بازیابی تمرین ناتمام</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/v3-coach.jpg" alt="مربی هوشمند و تحلیل تمرین" width="100%" />
-      <br /><sub><b>مربی هوشمند آفلاین</b> — بار تمرینی، VDOT و تمرین‌های اینتروال</sub>
+      <img src="docs/screenshots/v41-engine.jpg" alt="فیلتر ENU Kalman و مربی هوشمند" width="100%" />
+      <br /><sub><b>ENU Kalman و علم ورزش آفلاین</b> — حذف نویز چندمسیره، VDOT و منحنی آمادگی</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/gps-engine.jpg" alt="موتور GPS دقیق" width="100%" />
-      <br /><sub><b>موتور GPS بدون نویز</b> — نمایش زنده مسیر، ارتفاع و اسپلیت‌ها</sub>
+      <img src="docs/screenshots/v4-pedometer.jpg" alt="قدم‌شمار دقیق و ۴ تم شیشه مایع" width="100%" />
+      <br /><sub><b>قدم‌شمار دقیق و ۴ تم شیشه مایع</b> — فیلتر ضد لرزش، کالیبراسیون گام و گزارش ۷ روزه</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/widgets-analytics.jpg" alt="ویجت‌ها و اعلان‌ها" width="100%" />
-      <br /><sub><b>ویجت‌ها و اعلان‌های زنده</b> — دسترسی سریع به هدف و استریک</sub>
+      <img src="docs/screenshots/v3-coach.jpg" alt="مربی هوشمند و تمرین‌های اینتروال" width="100%" />
+      <br /><sub><b>مربی هوشمند و اینتروال صوتی</b> — CTL/ATL/TSB، قانون ۸۰/۲۰ و پیش‌بینی مسابقه</sub>
     </td>
   </tr>
 </table>
@@ -109,48 +103,49 @@
 
 <br />
 
-## ۴ تم استودیویی شیشه مایع
+## امکانات کامل محصول
 
-هر تم دارای **پس‌زمینه اختصاصی با کیفیت بالا (`1080×1920`)**، رنگ‌بندی نورانی کارت‌ها و **فیلتر هماهنگ نقشه** است:
-
-| تم | حال‌وهوا و رنگ‌بندی | هماهنگی نقشه |
-| :--- | :--- | :--- |
-| **کوارتز دودی** *(Slate Quartz)* | خاکستری مه‌آلود با درخشش نقره‌ای و طلایی ملایم | خاکستری-سنگی مدرن |
-| **ابسیدین شب** *(Midnight Obsidian)* | مشکی عمیق و مینیمال، مناسب نمایشگرهای AMOLED | تاریک کنتراست‌بالا |
-| **یخ آلپ** *(Alpine Frost)* | طیف آبی-نقره‌ای خنک با حس شیشه شفاف | آبی-اسلیت سرد |
-| **کربن طلایی** *(Carbon Gold)* | بافت تیره کربن همراه با لبه‌های طلایی گرم *(جدید)* | کربن گرم و طلایی |
-
-<br />
-
-## چرا RS Running؟
-
-| ویژگی | RS Running | اپلیکیشن‌های رایج |
-| :--- | :---: | :---: |
-| **حریم خصوصی و ذخیره داده** | ۱۰۰٪ روی گوشی شما | آپلود در سرورهای ابری |
-| **تبلیغات و اشتراک پولی** | کاملاً رایگان و بدون تبلیغ | محدود و نیازمند اشتراک |
-| **نیاز به ساخت حساب کاربری** | ندارد | اجباری |
-| **پشتیبانی فارسی و RTL** | کامل با ۶ وزن فونت وزیرمتن | معمولاً محدود یا ناقص |
-| **قدم‌شمار دقیق و ضد لرزش** | همیشه فعال + کالیبراسیون گام | اغلب ساده یا پرخطا |
-| **مربیگری علمی آفلاین** | VDOT، CTL/ATL/TSB، ۸۰/۲۰ | اغلب پولی یا آنلاین |
+| حوزه | قابلیت‌های کلیدی |
+| :--- | :--- |
+| **👣 قدم‌شمار هوشمند** | سنسور سخت‌افزاری با حافظه امن در برابر ریستارت و تغییر روز، الگوریتم چندمرحله‌ای ضد لرزش (حذف تکان دست و ماشین)، کالیبراسیون طول گام، تنظیم حساسیت و نمودار ۷ روز گذشته |
+| **🏃 ردیابی چندورزشی** | پشتیبانی از پیاده‌روی، دویدن، تریل، کوهپیمایی، دوچرخه‌سواری و حالت تردمیل/داخل سالن؛ توقف خودکار هوشمند و سرویس پیش‌زمینه مطابق استاندارد اندروید ۱۰ تا ۱۵ |
+| **🧠 مربی علمی آفلاین** | محاسبه **CTL / ATL / TSB / ACWR**، نسبت **۸۰/۲۰**، هشدار افزایش بیش از ۱۰٪ حجم هفتگی، **VDOT** از بهترین تلاش‌های ۱K و ۵K، پیش‌بینی زمان ۵K تا ماراتن و ۴ برنامه اینتروال صوتی |
+| **🗺️ نقشه و GPX** | نقشه واقعی هم‌رنگ تم با ۳ لایه (تاریک، استاندارد، توپوگرافی)، دکمه انتقال مستقیم به **گوگل مپ**، ورود و خروج **GPX 1.1** و مدیریت کش محلی با رعایت کامل سیاست OpenStreetMap |
+| **✨ شیشه مایع و صدا** | ۴ تم استودیویی (`Slate Quartz`, `Midnight Obsidian`, `Alpine Frost`, `Carbon Gold`) با والپیپرهای `1080×1920` زیر بلور زنده **Haze**، افکت لمس فنری و ۴ زنگ صوتی WAV شیشه‌ای |
+| **📊 گزارش و شخصی‌سازی** | دوزبانه واقعی **فارسی (RTL با ۶ وزن فونت وزیرمتن)** و انگلیسی، کارت اشتراک‌گذاری تصویری، ردیاب عمر کفش، یادآور استریک و ویجت‌های صفحه اصلی (`4×2` و `2×2`) |
 
 <br />
 
-## نصب سریع
+## نصب، کیفیت و مشخصات فنی
 
-1. فایل **[RS-Running-v4.0.0-release.apk](https://github.com/rs-pouria/RS-Running/releases/download/v4.0.0/RS-Running-v4.0.0-release.apk)** (`9.1 MB`) را از صفحه ریلیز دانلود کنید.
-2. فایل را روی گوشی اندرویدی (**اندروید ۸.۰ یا بالاتر**) نصب کنید. *(برای به‌روزرسانی از نسخه‌های قبلی نیازی به حذف نسخه قبل نیست.)*
-3. دسترسی **موقعیت مکانی**، **تشخیص فعالیت بدنی** و **اعلان‌ها** را فعال کنید و اولین قدم یا تمرین خود را شروع کنید.
+| شاخص | جزئیات |
+| :--- | :--- |
+| **نسخه و سازگاری** | `v4.1.0` (`versionCode: 7`) · اندروید **8.0 تا 15** (`minSdk 26` / `targetSdk 35`) |
+| **پشته فنی** | Kotlin · Jetpack Compose · Room (Schema v3) · DataStore · WorkManager · Haze · OSMDroid |
+| **تضمین کیفیت CI** | GitHub Actions با **Gradle 8.9 Wrapper** · `detekt` · `lintDebug` / `lintVitalRelease` · **28/28** تست واحد موفق |
+| **حریم خصوصی** | بدون کلود، بدون ردیاب (Tracker)، بدون تبلیغ و بدون درخواست مجوزهای غیرضروری |
+
+<br />
+
+### شروع سریع
+
+1. فایل امضاشده **[RS-Running-v4.1.0-release.apk](https://github.com/rs-pouria/RS-Running/releases/download/v4.1.0/RS-Running-v4.1.0-release.apk)** را از بخش Releases دانلود و نصب کنید *(برای آپدیت از نسخه‌های قبلی نیازی به حذف نسخه قبل نیست و داده‌ها حفظ می‌شوند)*.
+2. دسترسی‌های **موقعیت مکانی**، **تشخیص فعالیت بدنی** و **اعلان‌ها** را تأیید کنید.
+3. برای امنیت بیشتر، از بخش **پروفایل ← پوشه بکاپ هفتگی (لوکال)** یک پوشه روی حافظه گوشی انتخاب کنید.
 
 <details>
-<summary><b>اطلاعات فنی و بررسی اصالت فایل (SHA-256)</b></summary>
+<summary><b>ساخت از سورس و نقشه راه توسعه</b></summary>
 
 <br />
 
-- **نسخه:** `4.0.0` (`versionCode: 6`)
-- **حجم فایل:** `9.1 MB` (`9,500,260` بایت)
-- **امضای دیجیتال:** APK Signature Scheme `v2 + v3`
-- **SHA-256:** `bacd82183a58960314b918a88134a09474019385c98659b4efa9b897b8378d68`
-- **فایل چک‌سام:** [SHA256SUMS.txt](https://github.com/rs-pouria/RS-Running/releases/download/v4.0.0/SHA256SUMS.txt)
+```bash
+git clone https://github.com/rs-pouria/RS-Running.git
+cd RS-Running
+./gradlew detekt lintDebug testDebugUnitTest assembleDebug
+```
+
+- مستند نقشه راه ارتقاهای بعدی (مهاجرت به `MapLibre Native`، `Health Connect`، ارتقای زنجیره ابزار برای `Haze 2 / haze-glass`): **[docs/HARDENING-ROADMAP.md](docs/HARDENING-ROADMAP.md)**
+- بررسی اصالت فایل نصب: **[SHA256SUMS.txt](https://github.com/rs-pouria/RS-Running/releases/download/v4.1.0/SHA256SUMS.txt)** در صفحه ریلیز `v4.1.0`
 
 </details>
 
@@ -162,7 +157,7 @@
 
 <div align="center">
 
-<sub>ساخته‌شده با عشق برای جامعه دوندگان و پروژه‌های متن‌باز · منتشرشده تحت مجوز <a href="LICENSE">MIT</a></sub><br />
+<sub>طراحی و مهندسی‌شده برای دقت، سرعت و حریم خصوصی کامل · مجوز <a href="LICENSE">MIT</a></sub><br />
 <sub><b>© 2026 RS Running</b></sub>
 
 </div>
