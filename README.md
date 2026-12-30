@@ -70,30 +70,37 @@
 
 <br />
 
-## ویترین امکانات و معماری بصری
+## نمای واقعی رابط کاربری (فارسی RTL)
+
+<sub>این پیش‌نمایش‌ها با <b>والپیپرهای واقعی `1080×1920`، پالت رنگ دقیق و فونت اصلی `Vazirmatn`</b> داخل پروژه رندر شده‌اند:</sub>
 
 </div>
 
 <div align="center">
+<img src="docs/screenshots/ui-home-pedometer.jpg" alt="صفحه اصلی و قدم‌شمار دقیق RS Running" width="100%" />
+<br /><br />
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/ui-coach-profile.jpg" alt="مربی هوشمند و پروفایل با ۴ تم و بکاپ JSON v2" width="100%" />
+      <br /><sub><b>مربی هوشمند و پروفایل</b> — PMC، VDOT و بکاپ JSON v2</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/ui-track-themes.jpg" alt="ردیابی زنده و ۴ تم واقعی شیشه مایع" width="100%" />
+      <br /><sub><b>ردیابی زنده GPS و ۴ تم واقعی</b> — ENU Kalman و هماهنگی نقشه</sub>
+    </td>
+  </tr>
+</table>
+<br />
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/v41-safety.jpg" alt="امنیت داده و بازیابی تمرین ناتمام" width="100%" />
-      <br /><sub><b>امنیت داده و بازیابی ضد کرش</b> — Room v3، بکاپ JSON v2 و بازیابی تمرین ناتمام</sub>
+      <br /><sub><b>امنیت داده و بازیابی ضد کرش</b> — Room v3 و بکاپ JSON v2</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/v41-engine.jpg" alt="فیلتر ENU Kalman و مربی هوشمند" width="100%" />
-      <br /><sub><b>ENU Kalman و علم ورزش آفلاین</b> — حذف نویز چندمسیره، VDOT و منحنی آمادگی</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/v4-pedometer.jpg" alt="قدم‌شمار دقیق و ۴ تم شیشه مایع" width="100%" />
-      <br /><sub><b>قدم‌شمار دقیق و ۴ تم شیشه مایع</b> — فیلتر ضد لرزش، کالیبراسیون گام و گزارش ۷ روزه</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/v3-coach.jpg" alt="مربی هوشمند و تمرین‌های اینتروال" width="100%" />
-      <br /><sub><b>مربی هوشمند و اینتروال صوتی</b> — CTL/ATL/TSB، قانون ۸۰/۲۰ و پیش‌بینی مسابقه</sub>
+      <br /><sub><b>ENU Kalman و علم ورزش آفلاین</b> — حذف نویز چندمسیره و VDOT</sub>
     </td>
   </tr>
 </table>
