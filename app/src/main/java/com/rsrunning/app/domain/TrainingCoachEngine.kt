@@ -217,32 +217,39 @@ object TrainingCoachEngine {
         if (activity.effortRating <= 2) return 0.0
         if (activity.distanceMeters < 800.0 || activity.movingDurationMs < 120_000L) return 0.0
 
-        var best = computeVdot(activity.distanceMeters, activity.movingDurationMs / 1000.0)
-
-        // Scan rolling 1 km and 5 km segments from simplified route when timestamps exist
+        val wholeVdot = computeVdot(activity.distanceMeters, activity.movingDurationMs / 1000.0)
         val route = com.rsrunning.app.util.FormatUtils.decodeRoute(activity.routeJson)
-        if (route.size >= 4) {
-            val cumDist = DoubleArray(route.size)
-            for (i in 1 until route.size) {
-                val seg = com.rsrunning.app.tracking.KalmanLocationFilter.haversineMeters(
-                    route[i - 1].lat, route[i - 1].lon, route[i].lat, route[i].lon
-                )
-                cumDist[i] = cumDist[i - 1] + seg
+        if (route.size < 4) return wholeVdot
+
+        val cumDist = DoubleArray(route.size)
+        for (i in 1 until route.size) {
+            val seg = com.rsrunning.app.tracking.KalmanLocationFilter.haversineMeters(
+                route[i - 1].lat, route[i - 1].lon, route[i].lat, route[i].lon
+            )
+            cumDist[i] = cumDist[i - 1] + seg
+        }
+        val best1k = bestRollingSegmentVdot(route, cumDist, 1000.0)
+        val best5k = bestRollingSegmentVdot(route, cumDist, 5000.0)
+        return maxOf(wholeVdot, best1k, best5k)
+    }
+
+    private fun bestRollingSegmentVdot(
+        route: List<RouteLatLon>,
+        cumDist: DoubleArray,
+        targetM: Double
+    ): Double {
+        if (cumDist.last() < targetM) return 0.0
+        var best = 0.0
+        var startIdx = 0
+        for (endIdx in 1 until route.size) {
+            while (startIdx < endIdx && cumDist[endIdx] - cumDist[startIdx + 1] >= targetM) {
+                startIdx++
             }
-            for (targetM in listOf(1000.0, 5000.0)) {
-                if (cumDist.last() < targetM) continue
-                var startIdx = 0
-                for (endIdx in 1 until route.size) {
-                    while (startIdx < endIdx && cumDist[endIdx] - cumDist[startIdx + 1] >= targetM) {
-                        startIdx++
-                    }
-                    val dist = cumDist[endIdx] - cumDist[startIdx]
-                    val dtSec = (route[endIdx].timeOffsetSec - route[startIdx].timeOffsetSec).toDouble()
-                    if (dist >= targetM && dtSec >= targetM / 8.0) {
-                        val candidate = computeVdot(dist, dtSec)
-                        if (candidate > best) best = candidate
-                    }
-                }
+            val dist = cumDist[endIdx] - cumDist[startIdx]
+            val dtSec = (route[endIdx].timeOffsetSec - route[startIdx].timeOffsetSec).toDouble()
+            if (dist >= targetM && dtSec >= targetM / 8.0) {
+                val candidate = computeVdot(dist, dtSec)
+                if (candidate > best) best = candidate
             }
         }
         return best

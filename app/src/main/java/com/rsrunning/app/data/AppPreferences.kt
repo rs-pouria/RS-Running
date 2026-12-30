@@ -114,34 +114,38 @@ class AppPreferences(context: Context) {
 
     private fun parseSettings(p: Preferences): UserSettings {
         val deviceIsFa = Locale.getDefault().language.equals("fa", ignoreCase = true)
-        return UserSettings(
-            userName = p[Keys.USER_NAME] ?: "",
-            weightKg = p[Keys.WEIGHT_KG] ?: 72f,
-            heightCm = p[Keys.HEIGHT_CM] ?: 176,
-            language = p[Keys.LANGUAGE] ?: if (deviceIsFa) "fa" else "en",
-            unitSystem = UnitSystem.fromId(p[Keys.UNIT_SYSTEM] ?: "METRIC"),
-            glassTheme = GlassTheme.fromId(p[Keys.GLASS_THEME] ?: "SLATE"),
-            mapStyle = MapStyle.fromId(p[Keys.MAP_STYLE] ?: "SLATE_DARK"),
-            perfMode = PerfMode.fromId(p[Keys.PERF_MODE] ?: "AUTO"),
-            gpsProfile = GpsProfile.fromId(p[Keys.GPS_PROFILE] ?: "ULTRA"),
-            autoPauseEnabled = p[Keys.AUTO_PAUSE] ?: true,
-            audioCoachEnabled = p[Keys.AUDIO_COACH] ?: true,
-            splitIntervalKm = p[Keys.SPLIT_INTERVAL_KM] ?: 1.0f,
-            weeklyGoalKm = p[Keys.WEEKLY_GOAL_KM] ?: 25.0f,
-            monthlyGoalKm = p[Keys.MONTHLY_GOAL_KM] ?: 100.0f,
-            dailyStepsGoal = p[Keys.DAILY_STEPS_GOAL] ?: 8000,
-            stepSensitivity = StepSensitivity.fromId(p[Keys.STEP_SENSITIVITY] ?: "BALANCED"),
-            pedometerEnabled = p[Keys.PEDOMETER_ENABLED] ?: true,
-            pedometerNotifEnabled = p[Keys.PEDOMETER_NOTIF_ENABLED] ?: true,
-            strideCalibrationFactor = p[Keys.STRIDE_CALIB] ?: 1.0f,
-            reminderEnabled = p[Keys.REMINDER_ENABLED] ?: false,
-            reminderHour = p[Keys.REMINDER_HOUR] ?: 18,
-            reminderMinute = p[Keys.REMINDER_MINUTE] ?: 30,
-            indoorSensorMode = p[Keys.INDOOR_SENSOR_MODE] ?: false,
-            hapticSplits = p[Keys.HAPTIC_SPLITS] ?: true,
-            onboardingDone = p[Keys.ONBOARDING_DONE] ?: false
-        )
+        val defaults = UserSettings(language = if (deviceIsFa) "fa" else "en")
+        return defaults.copy(
+            userName = p[Keys.USER_NAME] ?: defaults.userName,
+            weightKg = p[Keys.WEIGHT_KG] ?: defaults.weightKg,
+            heightCm = p[Keys.HEIGHT_CM] ?: defaults.heightCm,
+            language = p[Keys.LANGUAGE] ?: defaults.language,
+            unitSystem = UnitSystem.fromId(p[Keys.UNIT_SYSTEM] ?: defaults.unitSystem.id),
+            glassTheme = GlassTheme.fromId(p[Keys.GLASS_THEME] ?: defaults.glassTheme.id),
+            mapStyle = MapStyle.fromId(p[Keys.MAP_STYLE] ?: defaults.mapStyle.id),
+            perfMode = PerfMode.fromId(p[Keys.PERF_MODE] ?: defaults.perfMode.id),
+            gpsProfile = GpsProfile.fromId(p[Keys.GPS_PROFILE] ?: defaults.gpsProfile.id)
+        ).let { applyTrackingAndGoalPrefs(it, p) }
     }
+
+    private fun applyTrackingAndGoalPrefs(base: UserSettings, p: Preferences): UserSettings = base.copy(
+        autoPauseEnabled = p[Keys.AUTO_PAUSE] ?: base.autoPauseEnabled,
+        audioCoachEnabled = p[Keys.AUDIO_COACH] ?: base.audioCoachEnabled,
+        splitIntervalKm = p[Keys.SPLIT_INTERVAL_KM] ?: base.splitIntervalKm,
+        weeklyGoalKm = p[Keys.WEEKLY_GOAL_KM] ?: base.weeklyGoalKm,
+        monthlyGoalKm = p[Keys.MONTHLY_GOAL_KM] ?: base.monthlyGoalKm,
+        dailyStepsGoal = p[Keys.DAILY_STEPS_GOAL] ?: base.dailyStepsGoal,
+        stepSensitivity = StepSensitivity.fromId(p[Keys.STEP_SENSITIVITY] ?: base.stepSensitivity.id),
+        pedometerEnabled = p[Keys.PEDOMETER_ENABLED] ?: base.pedometerEnabled,
+        pedometerNotifEnabled = p[Keys.PEDOMETER_NOTIF_ENABLED] ?: base.pedometerNotifEnabled,
+        strideCalibrationFactor = p[Keys.STRIDE_CALIB] ?: base.strideCalibrationFactor,
+        reminderEnabled = p[Keys.REMINDER_ENABLED] ?: base.reminderEnabled,
+        reminderHour = p[Keys.REMINDER_HOUR] ?: base.reminderHour,
+        reminderMinute = p[Keys.REMINDER_MINUTE] ?: base.reminderMinute,
+        indoorSensorMode = p[Keys.INDOOR_SENSOR_MODE] ?: base.indoorSensorMode,
+        hapticSplits = p[Keys.HAPTIC_SPLITS] ?: base.hapticSplits,
+        onboardingDone = p[Keys.ONBOARDING_DONE] ?: base.onboardingDone
+    )
 
     fun update(transform: (UserSettings) -> UserSettings) {
         val next = transform(_settings.value)

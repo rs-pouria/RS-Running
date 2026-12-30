@@ -187,47 +187,14 @@ fun HomeScreen(
         // Unfinished Workout Crash-Recovery Banner
         if (unfinishedWorkout != null) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .liquidGlass(shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp, tintAlphaBoost = 0.08f)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isFa) "تمرین ناتمام پیدا شد!" else "Unfinished Workout Found",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = p.accentGold
-                    )
-                    Text(
-                        text = "${unfinishedWorkout.title} • ${FormatUtils.formatDistanceWithUnit(unfinishedWorkout.distanceMeters, unit, 2)} • " +
-                            FormatUtils.formatDuration(unfinishedWorkout.movingDurationMs),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = p.textSecondary
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onResumeUnfinished(unfinishedWorkout) },
-                            colors = ButtonDefaults.buttonColors(containerColor = p.obsidian, contentColor = p.accentGold),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (isFa) "ادامه" else "Resume", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = { onSaveUnfinished(unfinishedWorkout) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.textPrimary),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(L.save(isFa), maxLines = 1, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { onDiscardUnfinished(unfinishedWorkout) }) {
-                            Text(L.delete(isFa), color = p.accentCoral, fontSize = 12.sp, maxLines = 1)
-                        }
-                    }
-                }
+                UnfinishedWorkoutCard(
+                    workout = unfinishedWorkout,
+                    isFa = isFa,
+                    unit = unit,
+                    onResume = { onResumeUnfinished(unfinishedWorkout) },
+                    onSave = { onSaveUnfinished(unfinishedWorkout) },
+                    onDiscard = { onDiscardUnfinished(unfinishedWorkout) }
+                )
             }
         }
 
@@ -780,4 +747,57 @@ fun ManualWorkoutDialog(
             TextButton(onClick = onDismiss) { Text(L.cancel(isFa), color = p.textMuted) }
         }
     )
+}
+
+@Composable
+private fun UnfinishedWorkoutCard(
+    workout: ActivityEntity,
+    isFa: Boolean,
+    unit: com.rsrunning.app.domain.UnitSystem,
+    onResume: () -> Unit,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    val p = LocalRsPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .liquidGlass(shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp, tintAlphaBoost = 0.08f)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (isFa) "تمرین ناتمام پیدا شد!" else "Unfinished Workout Found",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = p.accentGold
+        )
+        Text(
+            text = "${workout.title} • ${FormatUtils.formatDistanceWithUnit(workout.distanceMeters, unit, 2)} • " +
+                FormatUtils.formatDuration(workout.movingDurationMs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = p.textSecondary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onResume,
+                colors = ButtonDefaults.buttonColors(containerColor = p.obsidian, contentColor = p.accentGold),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (isFa) "ادامه" else "Resume", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+                onClick = onSave,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = p.textPrimary),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(L.save(isFa), maxLines = 1, fontSize = 12.sp)
+            }
+            TextButton(onClick = onDiscard) {
+                Text(L.delete(isFa), color = p.accentCoral, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
 }

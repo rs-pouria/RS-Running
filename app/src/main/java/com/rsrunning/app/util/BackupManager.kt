@@ -263,13 +263,7 @@ object BackupManager {
         val dsArr = parsed.optJSONArray("dailySteps") ?: JSONArray()
         val sObj = parsed.optJSONObject("settings")
 
-        var restoredActivities = 0
-        var restoredPoints = 0
-        var restoredSplits = 0
-        var restoredGear = 0
-        var restoredPrs = 0
-        var restoredSteps = 0
-
+        var summary = BackupRestoreSummary(0, 0, 0, 0, 0, 0, false)
         db.withTransaction {
             if (replaceExisting) {
                 db.activityDao().clearAll()
@@ -277,142 +271,175 @@ object BackupManager {
                 db.personalRecordDao().clearAll()
                 db.dailyStepsDao().clearAll()
             }
+            val gearMap = restoreGear(db, gArr)
+            val (actMap, actCount) = restoreActivities(db, actArr, gearMap, replaceExisting)
+            val ptsCount = restoreTrackPoints(db, ptArr, actMap)
+            val spCount = restoreSplits(db, spArr, actMap)
+            val prCount = restoreRecords(db, prArr, actMap)
+            val dsCount = restoreDailySteps(db, dsArr, replaceExisting)
+            summary = BackupRestoreSummary(actCount, ptsCount, spCount, gearMap.size, prCount, dsCount, sObj != null)
+        }
+        if (sObj != null) restoreSettings(prefs, sObj)
+        return summary
+    }
 
-            // Avoid duplicating identical workouts on merge import
-            val existingKeys = db.activityDao().getAllIncludingInProgress()
-                .map { "${it.startTimeMs}:${it.distanceMeters.toLong()}" }
-                .toMutableSet()
+    private suspend fun restoreGear(db: RsRunningDatabase, arr: JSONArray): Map<Long, Long> {
+        val map = mutableMapOf<Long, Long>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val oldId = obj.optLong("id", 0L)
+            val entity = GearEntity(
+                name = obj.optString("name", "Shoes"),
+                brand = obj.optString("brand", "RS"),
+                type = obj.optString("type", "SHOES"),
+                distanceMeters = obj.optDouble("distanceMeters", 0.0),
+                maxDistanceMeters = obj.optDouble("maxDistanceMeters", 600_000.0),
+                isDefault = obj.optBoolean("isDefault", false),
+                retired = obj.optBoolean("retired", false),
+                createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
+            )
+            val newId = db.gearDao().insert(entity)
+            if (oldId > 0L) map[oldId] = newId
+        }
+        return map
+    }
 
-            val gearIdMap = mutableMapOf<Long, Long>()
-            for (i in 0 until gArr.length()) {
-                val obj = gArr.optJSONObject(i) ?: continue
-                val oldId = obj.optLong("id", 0L)
-                val entity = GearEntity(
-                    name = obj.optString("name", "Shoes"),
-                    brand = obj.optString("brand", "RS"),
-                    type = obj.optString("type", "SHOES"),
-                    distanceMeters = obj.optDouble("distanceMeters", 0.0),
-                    maxDistanceMeters = obj.optDouble("maxDistanceMeters", 600_000.0),
-                    isDefault = obj.optBoolean("isDefault", false),
-                    retired = obj.optBoolean("retired", false),
-                    createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
-                )
-                val newId = db.gearDao().insert(entity)
-                if (oldId > 0L) gearIdMap[oldId] = newId
-                restoredGear++
-            }
-
-            val activityIdMap = mutableMapOf<Long, Long>()
-            for (i in 0 until actArr.length()) {
-                val obj = actArr.optJSONObject(i) ?: continue
-                val startMs = obj.optLong("startTimeMs", 0L)
-                val distM = obj.optDouble("distanceMeters", 0.0)
-                if (startMs <= 0L) continue
-                val dedupKey = "$startMs:${distM.toLong()}"
-                if (!replaceExisting && existingKeys.contains(dedupKey)) continue
-
+    private suspend fun restoreActivities(
+        db: RsRunningDatabase,
+        arr: JSONArray,
+        gearIdMap: Map<Long, Long>,
+        replaceExisting: Boolean
+    ): Pair<Map<Long, Long>, Int> {
+        val existingKeys = db.activityDao().getAllIncludingInProgress()
+            .map { "${it.startTimeMs}:${it.distanceMeters.toLong()}" }
+            .toMutableSet()
+        val idMap = mutableMapOf<Long, Long>()
+        var count = 0
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            val startMs = obj?.optLong("startTimeMs", 0L) ?: 0L
+            val distM = obj?.optDouble("distanceMeters", 0.0) ?: 0.0
+            val dedupKey = "$startMs:${distM.toLong()}"
+            val shouldInsert = obj != null && startMs > 0L && (replaceExisting || !existingKeys.contains(dedupKey))
+            if (shouldInsert && obj != null) {
                 val oldId = obj.optLong("id", 0L)
                 val oldShoe = if (obj.isNull("shoeId")) null else obj.optLong("shoeId", 0L).takeIf { it > 0L }
-                val mappedShoe = oldShoe?.let { gearIdMap[it] }
-                val entity = ActivityEntity(
-                    title = obj.optString("title", "Workout"),
-                    notes = obj.optString("notes", ""),
-                    type = obj.optString("type", "RUN"),
-                    startTimeMs = startMs,
-                    endTimeMs = obj.optLong("endTimeMs", startMs),
-                    movingDurationMs = obj.optLong("movingDurationMs", 0L),
-                    elapsedDurationMs = obj.optLong("elapsedDurationMs", 0L),
-                    distanceMeters = distM,
-                    avgPaceSecPerKm = obj.optDouble("avgPaceSecPerKm", 0.0),
-                    bestPaceSecPerKm = obj.optDouble("bestPaceSecPerKm", 0.0),
-                    avgSpeedMps = obj.optDouble("avgSpeedMps", 0.0),
-                    caloriesKcal = obj.optDouble("caloriesKcal", 0.0),
-                    elevationGainM = obj.optDouble("elevationGainM", 0.0),
-                    elevationLossM = obj.optDouble("elevationLossM", 0.0),
-                    steps = obj.optInt("steps", 0),
-                    avgCadenceSpm = obj.optInt("avgCadenceSpm", 0),
-                    strideLengthM = obj.optDouble("strideLengthM", 0.0),
-                    weatherTempC = obj.optInt("weatherTempC", 0),
-                    shoeId = mappedShoe,
-                    effortRating = obj.optInt("effortRating", 3).coerceIn(1, 5),
-                    liked = obj.optBoolean("liked", false),
-                    likesCount = obj.optInt("likesCount", 0),
-                    isPersonalRecord = obj.optBoolean("isPersonalRecord", false),
-                    isSample = false,
-                    routeJson = obj.optString("routeJson", "[]"),
-                    status = obj.optString("status", "COMPLETED").ifBlank { "COMPLETED" },
-                    createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
-                )
-                val newId = db.activityDao().insert(entity)
-                if (oldId > 0L) activityIdMap[oldId] = newId
+                val newId = db.activityDao().insert(parseActivityEntity(obj, startMs, distM, oldShoe?.let { gearIdMap[it] }))
+                if (oldId > 0L) idMap[oldId] = newId
                 existingKeys.add(dedupKey)
-                restoredActivities++
+                count++
             }
+        }
+        return idMap to count
+    }
 
-            val ptsToInsert = mutableListOf<TrackPointEntity>()
-            for (i in 0 until ptArr.length()) {
-                val obj = ptArr.optJSONObject(i) ?: continue
-                val newActId = activityIdMap[obj.optLong("activityId", 0L)] ?: continue
-                ptsToInsert.add(
-                    TrackPointEntity(
-                        activityId = newActId,
-                        lat = obj.optDouble("lat", 0.0),
-                        lon = obj.optDouble("lon", 0.0),
-                        altM = obj.optDouble("altM", 0.0),
-                        timestampMs = obj.optLong("timestampMs", 0L),
-                        accuracyM = obj.optDouble("accuracyM", 0.0).toFloat(),
-                        speedMps = obj.optDouble("speedMps", 0.0).toFloat(),
-                        cadenceSpm = obj.optInt("cadenceSpm", 0),
-                        isPausedSegment = obj.optBoolean("isPausedSegment", false)
+    private fun parseActivityEntity(obj: JSONObject, startMs: Long, distM: Double, shoeId: Long?) = ActivityEntity(
+        title = obj.optString("title", "Workout"),
+        notes = obj.optString("notes", ""),
+        type = obj.optString("type", "RUN"),
+        startTimeMs = startMs,
+        endTimeMs = obj.optLong("endTimeMs", startMs),
+        movingDurationMs = obj.optLong("movingDurationMs", 0L),
+        elapsedDurationMs = obj.optLong("elapsedDurationMs", 0L),
+        distanceMeters = distM,
+        avgPaceSecPerKm = obj.optDouble("avgPaceSecPerKm", 0.0),
+        bestPaceSecPerKm = obj.optDouble("bestPaceSecPerKm", 0.0),
+        avgSpeedMps = obj.optDouble("avgSpeedMps", 0.0),
+        caloriesKcal = obj.optDouble("caloriesKcal", 0.0),
+        elevationGainM = obj.optDouble("elevationGainM", 0.0),
+        elevationLossM = obj.optDouble("elevationLossM", 0.0),
+        steps = obj.optInt("steps", 0),
+        avgCadenceSpm = obj.optInt("avgCadenceSpm", 0),
+        strideLengthM = obj.optDouble("strideLengthM", 0.0),
+        weatherTempC = obj.optInt("weatherTempC", 0),
+        shoeId = shoeId,
+        effortRating = obj.optInt("effortRating", 3).coerceIn(1, 5),
+        liked = obj.optBoolean("liked", false),
+        likesCount = obj.optInt("likesCount", 0),
+        isPersonalRecord = obj.optBoolean("isPersonalRecord", false),
+        isSample = false,
+        routeJson = obj.optString("routeJson", "[]"),
+        status = obj.optString("status", "COMPLETED").ifBlank { "COMPLETED" },
+        createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
+    )
+
+    private suspend fun restoreTrackPoints(db: RsRunningDatabase, arr: JSONArray, actMap: Map<Long, Long>): Int {
+        val list = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val newActId = actMap[obj.optLong("activityId", 0L)]
+                if (newActId != null) {
+                    add(
+                        TrackPointEntity(
+                            activityId = newActId,
+                            lat = obj.optDouble("lat", 0.0),
+                            lon = obj.optDouble("lon", 0.0),
+                            altM = obj.optDouble("altM", 0.0),
+                            timestampMs = obj.optLong("timestampMs", 0L),
+                            accuracyM = obj.optDouble("accuracyM", 0.0).toFloat(),
+                            speedMps = obj.optDouble("speedMps", 0.0).toFloat(),
+                            cadenceSpm = obj.optInt("cadenceSpm", 0),
+                            isPausedSegment = obj.optBoolean("isPausedSegment", false)
+                        )
                     )
-                )
+                }
             }
-            if (ptsToInsert.isNotEmpty()) {
-                db.activityDao().insertTrackPoints(ptsToInsert)
-                restoredPoints = ptsToInsert.size
-            }
+        }
+        if (list.isNotEmpty()) db.activityDao().insertTrackPoints(list)
+        return list.size
+    }
 
-            val splitsToInsert = mutableListOf<SplitEntity>()
-            for (i in 0 until spArr.length()) {
-                val obj = spArr.optJSONObject(i) ?: continue
-                val newActId = activityIdMap[obj.optLong("activityId", 0L)] ?: continue
-                splitsToInsert.add(
-                    SplitEntity(
-                        activityId = newActId,
-                        splitIndex = obj.optInt("splitIndex", i + 1),
-                        distanceMeters = obj.optDouble("distanceMeters", 0.0),
-                        durationMs = obj.optLong("durationMs", 0L),
-                        paceSecPerKm = obj.optDouble("paceSecPerKm", 0.0),
-                        elevationDiffM = obj.optDouble("elevationDiffM", 0.0),
-                        avgCadenceSpm = obj.optInt("avgCadenceSpm", 0)
+    private suspend fun restoreSplits(db: RsRunningDatabase, arr: JSONArray, actMap: Map<Long, Long>): Int {
+        val list = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val newActId = actMap[obj.optLong("activityId", 0L)]
+                if (newActId != null) {
+                    add(
+                        SplitEntity(
+                            activityId = newActId,
+                            splitIndex = obj.optInt("splitIndex", i + 1),
+                            distanceMeters = obj.optDouble("distanceMeters", 0.0),
+                            durationMs = obj.optLong("durationMs", 0L),
+                            paceSecPerKm = obj.optDouble("paceSecPerKm", 0.0),
+                            elevationDiffM = obj.optDouble("elevationDiffM", 0.0),
+                            avgCadenceSpm = obj.optInt("avgCadenceSpm", 0)
+                        )
                     )
-                )
+                }
             }
-            if (splitsToInsert.isNotEmpty()) {
-                db.activityDao().insertSplits(splitsToInsert)
-                restoredSplits = splitsToInsert.size
-            }
+        }
+        if (list.isNotEmpty()) db.activityDao().insertSplits(list)
+        return list.size
+    }
 
-            for (i in 0 until prArr.length()) {
-                val obj = prArr.optJSONObject(i) ?: continue
-                val cat = obj.optString("category", "")
-                if (cat.isBlank()) continue
+    private suspend fun restoreRecords(db: RsRunningDatabase, arr: JSONArray, actMap: Map<Long, Long>): Int {
+        var count = 0
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            val cat = obj?.optString("category", "").orEmpty()
+            if (obj != null && cat.isNotBlank()) {
                 val oldActId = if (obj.isNull("activityId")) null else obj.optLong("activityId", 0L).takeIf { it > 0L }
                 db.personalRecordDao().upsert(
                     PersonalRecordEntity(
                         category = cat,
                         value = obj.optDouble("value", 0.0),
-                        activityId = oldActId?.let { activityIdMap[it] },
+                        activityId = oldActId?.let { actMap[it] },
                         achievedAtMs = obj.optLong("achievedAtMs", System.currentTimeMillis())
                     )
                 )
-                restoredPrs++
+                count++
             }
+        }
+        return count
+    }
 
-            for (i in 0 until dsArr.length()) {
-                val obj = dsArr.optJSONObject(i) ?: continue
-                val dateKey = obj.optString("dateKey", "")
-                if (dateKey.isBlank()) continue
+    private suspend fun restoreDailySteps(db: RsRunningDatabase, arr: JSONArray, replaceExisting: Boolean): Int {
+        var count = 0
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i)
+            val dateKey = obj?.optString("dateKey", "").orEmpty()
+            if (obj != null && dateKey.isNotBlank()) {
                 val incomingSteps = obj.optInt("steps", 0)
                 val existing = db.dailyStepsDao().getByDate(dateKey)
                 if (replaceExisting || existing == null || incomingSteps >= existing.steps) {
@@ -428,52 +455,45 @@ object BackupManager {
                             updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis())
                         )
                     )
-                    restoredSteps++
+                    count++
                 }
             }
         }
+        return count
+    }
 
-        val settingsRestored = sObj != null
-        if (sObj != null) {
-            prefs.update { cur ->
-                cur.copy(
-                    userName = sObj.optString("userName", cur.userName),
-                    weightKg = sObj.optDouble("weightKg", cur.weightKg.toDouble()).toFloat().coerceIn(30f, 220f),
-                    heightCm = sObj.optInt("heightCm", cur.heightCm).coerceIn(120, 230),
-                    language = sObj.optString("language", cur.language).takeIf { it == "fa" || it == "en" } ?: cur.language,
-                    unitSystem = UnitSystem.fromId(sObj.optString("unitSystem", cur.unitSystem.id)),
-                    glassTheme = GlassTheme.fromId(sObj.optString("glassTheme", cur.glassTheme.id)),
-                    mapStyle = MapStyle.fromId(sObj.optString("mapStyle", cur.mapStyle.id)),
-                    perfMode = PerfMode.fromId(sObj.optString("perfMode", cur.perfMode.id)),
-                    gpsProfile = GpsProfile.fromId(sObj.optString("gpsProfile", cur.gpsProfile.id)),
-                    autoPauseEnabled = sObj.optBoolean("autoPauseEnabled", cur.autoPauseEnabled),
-                    audioCoachEnabled = sObj.optBoolean("audioCoachEnabled", cur.audioCoachEnabled),
-                    splitIntervalKm = sObj.optDouble("splitIntervalKm", cur.splitIntervalKm.toDouble()).toFloat().coerceIn(0.25f, 10f),
-                    weeklyGoalKm = sObj.optDouble("weeklyGoalKm", cur.weeklyGoalKm.toDouble()).toFloat().coerceIn(3f, 400f),
-                    monthlyGoalKm = sObj.optDouble("monthlyGoalKm", cur.monthlyGoalKm.toDouble()).toFloat().coerceIn(10f, 1500f),
-                    dailyStepsGoal = sObj.optInt("dailyStepsGoal", cur.dailyStepsGoal).coerceIn(1000, 50_000),
-                    stepSensitivity = StepSensitivity.fromId(sObj.optString("stepSensitivity", cur.stepSensitivity.id)),
-                    pedometerEnabled = sObj.optBoolean("pedometerEnabled", cur.pedometerEnabled),
-                    pedometerNotifEnabled = sObj.optBoolean("pedometerNotifEnabled", cur.pedometerNotifEnabled),
-                    strideCalibrationFactor = sObj.optDouble("strideCalibrationFactor", cur.strideCalibrationFactor.toDouble()).toFloat().coerceIn(0.75f, 1.35f),
-                    reminderEnabled = sObj.optBoolean("reminderEnabled", cur.reminderEnabled),
-                    reminderHour = sObj.optInt("reminderHour", cur.reminderHour).coerceIn(0, 23),
-                    reminderMinute = sObj.optInt("reminderMinute", cur.reminderMinute).coerceIn(0, 59),
-                    indoorSensorMode = sObj.optBoolean("indoorSensorMode", cur.indoorSensorMode),
-                    hapticSplits = sObj.optBoolean("hapticSplits", cur.hapticSplits),
-                    onboardingDone = true
-                )
-            }
+    private fun restoreSettings(prefs: AppPreferences, sObj: JSONObject) {
+        prefs.update { cur ->
+            val stride = sObj.optDouble("strideCalibrationFactor", cur.strideCalibrationFactor.toDouble())
+                .toFloat()
+                .coerceIn(0.75f, 1.35f)
+            cur.copy(
+                userName = sObj.optString("userName", cur.userName),
+                weightKg = sObj.optDouble("weightKg", cur.weightKg.toDouble()).toFloat().coerceIn(30f, 220f),
+                heightCm = sObj.optInt("heightCm", cur.heightCm).coerceIn(120, 230),
+                language = sObj.optString("language", cur.language).takeIf { it == "fa" || it == "en" } ?: cur.language,
+                unitSystem = UnitSystem.fromId(sObj.optString("unitSystem", cur.unitSystem.id)),
+                glassTheme = GlassTheme.fromId(sObj.optString("glassTheme", cur.glassTheme.id)),
+                mapStyle = MapStyle.fromId(sObj.optString("mapStyle", cur.mapStyle.id)),
+                perfMode = PerfMode.fromId(sObj.optString("perfMode", cur.perfMode.id)),
+                gpsProfile = GpsProfile.fromId(sObj.optString("gpsProfile", cur.gpsProfile.id)),
+                autoPauseEnabled = sObj.optBoolean("autoPauseEnabled", cur.autoPauseEnabled),
+                audioCoachEnabled = sObj.optBoolean("audioCoachEnabled", cur.audioCoachEnabled),
+                splitIntervalKm = sObj.optDouble("splitIntervalKm", cur.splitIntervalKm.toDouble()).toFloat().coerceIn(0.25f, 10f),
+                weeklyGoalKm = sObj.optDouble("weeklyGoalKm", cur.weeklyGoalKm.toDouble()).toFloat().coerceIn(3f, 400f),
+                monthlyGoalKm = sObj.optDouble("monthlyGoalKm", cur.monthlyGoalKm.toDouble()).toFloat().coerceIn(10f, 1500f),
+                dailyStepsGoal = sObj.optInt("dailyStepsGoal", cur.dailyStepsGoal).coerceIn(1000, 50_000),
+                stepSensitivity = StepSensitivity.fromId(sObj.optString("stepSensitivity", cur.stepSensitivity.id)),
+                pedometerEnabled = sObj.optBoolean("pedometerEnabled", cur.pedometerEnabled),
+                pedometerNotifEnabled = sObj.optBoolean("pedometerNotifEnabled", cur.pedometerNotifEnabled),
+                strideCalibrationFactor = stride,
+                reminderEnabled = sObj.optBoolean("reminderEnabled", cur.reminderEnabled),
+                reminderHour = sObj.optInt("reminderHour", cur.reminderHour).coerceIn(0, 23),
+                reminderMinute = sObj.optInt("reminderMinute", cur.reminderMinute).coerceIn(0, 59),
+                indoorSensorMode = sObj.optBoolean("indoorSensorMode", cur.indoorSensorMode),
+                hapticSplits = sObj.optBoolean("hapticSplits", cur.hapticSplits),
+                onboardingDone = true
+            )
         }
-
-        return BackupRestoreSummary(
-            activitiesCount = restoredActivities,
-            trackPointsCount = restoredPoints,
-            splitsCount = restoredSplits,
-            gearCount = restoredGear,
-            recordsCount = restoredPrs,
-            dailyStepsCount = restoredSteps,
-            settingsRestored = settingsRestored
-        )
     }
 }

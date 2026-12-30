@@ -271,10 +271,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val isClimb = checkAndUpdatePr("MOST_ELEVATION", st.elevationGainM, existingId.takeIf { it > 0L }, higherIsBetter = true)
             var isFast = false
             if (st.activityType == ActivityType.RUN || st.activityType == ActivityType.TRAIL) {
-                if (dist >= 1000.0) isFast = checkAndUpdatePr("FASTEST_1K", bestPace, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
-                if (dist >= 5000.0) isFast = checkAndUpdatePr("FASTEST_5K", avgPace * 5.0, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
-                if (dist >= 10_000.0) isFast = checkAndUpdatePr("FASTEST_10K", avgPace * 10.0, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
-                if (dist >= 21_097.0) isFast = checkAndUpdatePr("FASTEST_HALF", avgPace * 21.097, existingId.takeIf { it > 0L }, higherIsBetter = false) || isFast
+                val prActId = existingId.takeIf { it > 0L }
+                if (dist >= 1000.0) isFast = checkAndUpdatePr("FASTEST_1K", bestPace, prActId, false) || isFast
+                if (dist >= 5000.0) isFast = checkAndUpdatePr("FASTEST_5K", avgPace * 5.0, prActId, false) || isFast
+                if (dist >= 10_000.0) isFast = checkAndUpdatePr("FASTEST_10K", avgPace * 10.0, prActId, false) || isFast
+                if (dist >= 21_097.0) isFast = checkAndUpdatePr("FASTEST_HALF", avgPace * 21.097, prActId, false) || isFast
             }
             val isPr = isLongest || isClimb || isFast
 
