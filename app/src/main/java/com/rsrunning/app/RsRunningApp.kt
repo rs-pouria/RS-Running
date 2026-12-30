@@ -16,10 +16,10 @@ class RsRunningApp : Application() {
         super.onCreate()
         runCatching { NotificationChannels.createAll(this) }
 
-        // Configure OSMDroid tile cache locally with clean User-Agent
+        // Configure OSMDroid tile cache locally with policy-compliant User-Agent
         runCatching {
             Configuration.getInstance().apply {
-                userAgentValue = "RS-Running/2.0 (OpenSource Local Fitness Tracker)"
+                userAgentValue = "RS-Running/${BuildConfig.VERSION_NAME} (https://github.com/rs-pouria/RS-Running)"
                 osmdroidBasePath = File(filesDir, "osmdroid").apply { mkdirs() }
                 osmdroidTileCache = File(cacheDir, "osmdroid_tiles").apply { mkdirs() }
                 tileFileSystemCacheMaxBytes = 120L * 1024L * 1024L
