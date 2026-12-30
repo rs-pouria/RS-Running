@@ -212,26 +212,59 @@ object TrainingCoachEngine {
         return ((baseTrimp + climbBonus) * effortMultiplier).coerceIn(1.0, 420.0)
     }
 
+    fun estimateBestEffortVdot(activity: ActivityEntity): Double {
+        if (activity.type != "RUN" && activity.type != "TRAIL") return 0.0
+        if (activity.effortRating <= 2) return 0.0
+        if (activity.distanceMeters < 800.0 || activity.movingDurationMs < 120_000L) return 0.0
+
+        var best = computeVdot(activity.distanceMeters, activity.movingDurationMs / 1000.0)
+
+        // Scan rolling 1 km and 5 km segments from simplified route when timestamps exist
+        val route = com.rsrunning.app.util.FormatUtils.decodeRoute(activity.routeJson)
+        if (route.size >= 4) {
+            val cumDist = DoubleArray(route.size)
+            for (i in 1 until route.size) {
+                val seg = com.rsrunning.app.tracking.KalmanLocationFilter.haversineMeters(
+                    route[i - 1].lat, route[i - 1].lon, route[i].lat, route[i].lon
+                )
+                cumDist[i] = cumDist[i - 1] + seg
+            }
+            for (targetM in listOf(1000.0, 5000.0)) {
+                if (cumDist.last() < targetM) continue
+                var startIdx = 0
+                for (endIdx in 1 until route.size) {
+                    while (startIdx < endIdx && cumDist[endIdx] - cumDist[startIdx + 1] >= targetM) {
+                        startIdx++
+                    }
+                    val dist = cumDist[endIdx] - cumDist[startIdx]
+                    val dtSec = (route[endIdx].timeOffsetSec - route[startIdx].timeOffsetSec).toDouble()
+                    if (dist >= targetM && dtSec >= targetM / 8.0) {
+                        val candidate = computeVdot(dist, dtSec)
+                        if (candidate > best) best = candidate
+                    }
+                }
+            }
+        }
+        return best
+    }
+
     fun analyze(
         activities: List<ActivityEntity>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
     ): TrainingLoadReport {
         if (activities.isEmpty()) return TrainingLoadReport(recommendation = defaultStarterRecommendation())
 
-        val dayMs = 86_400_000L
-        val todayDay = nowMs / dayMs
+        val todayLocalDate = java.time.Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
 
-        // Estimate athlete's best VDOT strictly from real RUN/TRAIL efforts >= 800m
-        val bestVdot = activities
-            .filter { (it.type == "RUN" || it.type == "TRAIL") && it.distanceMeters >= 800.0 && it.movingDurationMs >= 120_000L }
-            .maxOfOrNull { computeVdot(it.distanceMeters, it.movingDurationMs / 1000.0) }
-            ?: 0.0
+        // Estimate athlete's best VDOT strictly from real RUN/TRAIL best efforts (ignoring effortRating <= 2)
+        val bestVdot = activities.maxOfOrNull { estimateBestEffortVdot(it) } ?: 0.0
 
         val thresholdSpeedMps = if (bestVdot > 20.0) {
             (10_000.0 / predictRaceSeconds(bestVdot, 10_000.0)).coerceIn(1.8, 5.8)
         } else 2.85
 
-        // Build daily TRIMP bins over last 60 days for clean 42-day CTL + 7-day ATL convergence
+        // Build daily TRIMP bins over last 60 local calendar days (DST- & timezone-safe)
         val dailyTrimp = DoubleArray(61)
         var thisWeekDist = 0.0
         var lastWeekDist = 0.0
@@ -240,7 +273,8 @@ object TrainingCoachEngine {
         var hardMinutes = 0.0
 
         activities.forEach { a ->
-            val daysAgo = (todayDay - (a.startTimeMs / dayMs)).toInt()
+            val actDate = java.time.Instant.ofEpochMilli(a.startTimeMs).atZone(zoneId).toLocalDate()
+            val daysAgo = java.time.temporal.ChronoUnit.DAYS.between(actDate, todayLocalDate).toInt()
             val trimp = computeSessionTrimp(a, thresholdSpeedMps)
             if (daysAgo in 0..60) {
                 dailyTrimp[60 - daysAgo] += trimp
@@ -282,7 +316,7 @@ object TrainingCoachEngine {
         val weekChange = if (lastWeekDist >= 1000.0) {
             (((thisWeekDist - lastWeekDist) / lastWeekDist) * 100.0).roundToInt()
         } else 0
-        val overProg = lastWeekDist >= 5000.0 && weekChange > 15
+        val overProg = lastWeekDist >= 5000.0 && weekChange > 10
 
         val paceZones = if (bestVdot > 20.0) buildPaceZones(bestVdot) else emptyList()
         val predictions = if (bestVdot > 20.0) {

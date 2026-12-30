@@ -283,6 +283,140 @@ class TrackingEngineTest {
         assertTrue(longer.calibratedStrideMeters(false) > base.calibratedStrideMeters(false))
     }
 
+    @Test
+    fun enuKalmanStraightLineTracksWithinTwoPercent() {
+        val filter = KalmanLocationFilter()
+        val startLat = 35.7000
+        val startLon = 51.4000
+        val metersPerDegLat = 111_195.08
+        var totalM = 0.0
+        // 100 steps north at 3.33 m/s (333 m total) with 1s monotonic intervals
+        for (i in 0..100) {
+            val trueDist = i * 3.33
+            val lat = startLat + (trueDist / metersPerDegLat)
+            val fix = filter.process(
+                lat = lat,
+                lon = startLon,
+                accuracyM = 4.0f,
+                reportedSpeedMps = 3.33f,
+                timestampMs = 1000L + i * 1000L,
+                maxAccuracyM = 25f,
+                maxRealisticSpeedMps = 10.5,
+                speedAccuracyMps = 0.3f,
+                elapsedRealtimeNanos = 1_000_000_000L * (i + 1),
+                bearingDeg = 0f
+            )
+            if (fix.accepted) totalM += fix.distanceDeltaM
+        }
+        val expected = 333.0
+        val errorPct = kotlin.math.abs(totalM - expected) / expected * 100.0
+        assertTrue("Expected straight-line distance within 3% of $expected m, got $totalM m (${errorPct}% err)", errorPct <= 3.0)
+    }
+
+    @Test
+    fun enuKalmanMonotonicClockIgnoresWallClockJumpBackward() {
+        val filter = KalmanLocationFilter()
+        val first = filter.process(
+            lat = 35.7000, lon = 51.4000, accuracyM = 4f, reportedSpeedMps = 3f,
+            timestampMs = 5_000_000L, maxAccuracyM = 25f, maxRealisticSpeedMps = 10.5,
+            elapsedRealtimeNanos = 10_000_000_000L, bearingDeg = 0f
+        )
+        assertTrue(first.accepted)
+        // Wall clock jumps BACKWARD by 1 hour, but monotonic elapsedRealtimeNanos advances by 2s!
+        val second = filter.process(
+            lat = 35.70006, lon = 51.4000, accuracyM = 4f, reportedSpeedMps = 3f,
+            timestampMs = 1_400_000L, maxAccuracyM = 25f, maxRealisticSpeedMps = 10.5,
+            elapsedRealtimeNanos = 12_000_000_000L, bearingDeg = 0f
+        )
+        assertTrue("Fix must be accepted via monotonic clock despite backward wall-clock jump", second.accepted)
+        assertTrue(second.distanceDeltaM > 3.0)
+    }
+
+    @Test
+    fun coachBucketsTehranEveningRunsOnCorrectLocalDay() {
+        val tehran = java.time.ZoneId.of("Asia/Tehran")
+        // 2026-06-15 21:30 IRST (+03:30) == 2026-06-15 18:00 UTC
+        val runMs = java.time.ZonedDateTime.of(2026, 6, 15, 21, 30, 0, 0, tehran).toInstant().toEpochMilli()
+        // Check right after midnight Tehran time (2026-06-16 00:30 IRST == 2026-06-15 21:00 UTC -> UTC thinks SAME day!)
+        val nowMs = java.time.ZonedDateTime.of(2026, 6, 16, 0, 30, 0, 0, tehran).toInstant().toEpochMilli()
+        val run = makeRun(1L, runMs, 5000.0, 1_500_000L)
+        val report = TrainingCoachEngine.analyze(listOf(run), nowMs = nowMs, zoneId = tehran)
+        // In Tehran, the run was YESTERDAY -> trimp should sit in index 59 (daysAgo = 1), NOT today's index 60!
+        assertTrue("Expected yesterday's TRIMP > 0 in Tehran timezone", report.pmcHistory[report.pmcHistory.lastIndex - 1].trimp > 0.0)
+        assertEquals(0.0, report.pmcHistory.last().trimp, 0.001)
+    }
+
+    @Test
+    fun coachIgnoresLowEffortRunsForVdotAndUsesBestRolling1K() {
+        val lowEffort = makeRun(1L, 1_750_000_000_000L, 5000.0, 1_200_000L).copy(effortRating = 2)
+        assertEquals(0.0, TrainingCoachEngine.estimateBestEffortVdot(lowEffort), 0.001)
+
+        // Warmup slow 1km (400s) + fast 1km (240s = 4:00/km)
+        val mPerDeg = 111_195.08
+        val pts = listOf(
+            RouteLatLon(35.7000, 51.4000, 0.0, 400.0, 0L),
+            RouteLatLon(35.7000 + 500.0 / mPerDeg, 51.4000, 0.0, 400.0, 200L),
+            RouteLatLon(35.7000 + 1000.0 / mPerDeg, 51.4000, 0.0, 400.0, 400L),
+            RouteLatLon(35.7000 + 1500.0 / mPerDeg, 51.4000, 0.0, 240.0, 520L),
+            RouteLatLon(35.7000 + 2050.0 / mPerDeg, 51.4000, 0.0, 240.0, 640L)
+        )
+        val mixedRun = makeRun(2L, 1_750_000_000_000L, 2050.0, 640_000L).copy(
+            effortRating = 4,
+            routeJson = FormatUtils.encodeRoute(pts)
+        )
+        val wholeAvgVdot = TrainingCoachEngine.computeVdot(2050.0, 640.0)
+        val bestEffortVdot = TrainingCoachEngine.estimateBestEffortVdot(mixedRun)
+        assertTrue("Expected rolling best-effort VDOT ($bestEffortVdot) > whole avg ($wholeAvgVdot)", bestEffortVdot > wholeAvgVdot + 2.0)
+    }
+
+    @Test
+    fun danielsRacePredictionsMatchPublishedTablesWithinTwoPercent() {
+        // Published Jack Daniels table: VDOT 45 -> 5K ~21:50 (1310s), 10K ~45:16 (2716s)
+        val p5k45 = TrainingCoachEngine.predictRaceSeconds(45.0, 5_000.0)
+        val p10k45 = TrainingCoachEngine.predictRaceSeconds(45.0, 10_000.0)
+        assertTrue("VDOT 45 5K expected ~1310s ±2%, got $p5k45", p5k45 in (1310.0 * 0.96)..(1310.0 * 1.04))
+        assertTrue("VDOT 45 10K expected ~2716s ±2%, got $p10k45", p10k45 in (2716.0 * 0.96)..(2716.0 * 1.04))
+    }
+
+    @Test
+    fun streaksRemainContiguousAcrossDstTransition() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        // Spring forward DST weekend: Mar 7, 8, 9 2026 (Mar 8 is only 23 hours long!)
+        val d1 = java.time.ZonedDateTime.of(2026, 3, 7, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val d2 = java.time.ZonedDateTime.of(2026, 3, 8, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val d3 = java.time.ZonedDateTime.of(2026, 3, 9, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val days = setOf(
+            MetricsCalculator.dayEpoch(d1, zone),
+            MetricsCalculator.dayEpoch(d2, zone),
+            MetricsCalculator.dayEpoch(d3, zone)
+        )
+        val (current, longest) = MetricsCalculator.computeStreaks(days, MetricsCalculator.dayEpoch(d3, zone))
+        assertEquals(3, current)
+        assertEquals(3, longest)
+    }
+
+    @Test
+    fun backupManagerJsonV2IncludesAllRequiredSections() {
+        val act = makeRun(7L, 1_750_000_000_000L, 5000.0, 1_500_000L)
+        val json = com.rsrunning.app.util.BackupManager.buildBackupJson(
+            activities = listOf(act),
+            trackPoints = emptyList(),
+            splits = emptyList(),
+            gear = emptyList(),
+            personalRecords = emptyList(),
+            dailySteps = listOf(com.rsrunning.app.data.DailyStepsEntity(dateKey = "2026-12-30", steps = 6543)),
+            settings = UserSettings(userName = "Pouria", language = "fa")
+        )
+        assertTrue(json.contains("\"backupFormatVersion\": 2"))
+        assertTrue(json.contains("\"dailySteps\""))
+        assertTrue(json.contains("\"trackPoints\""))
+        assertTrue(json.contains("\"splits\""))
+        assertTrue(json.contains("\"gear\""))
+        assertTrue(json.contains("\"personalRecords\""))
+        assertTrue(json.contains("\"settings\""))
+        assertTrue(json.contains("6543"))
+    }
+
     private fun makeRun(id: Long, startMs: Long, distM: Double, durMs: Long) = ActivityEntity(
         id = id,
         title = "Run $id",

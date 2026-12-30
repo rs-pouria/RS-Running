@@ -185,14 +185,8 @@ object MetricsCalculator {
         )
     }
 
-    private fun dayEpoch(timestampMs: Long): Long {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = timestampMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        return (cal.timeInMillis + cal.timeZone.getOffset(cal.timeInMillis)) / 86_400_000L
-    }
+    fun dayEpoch(
+        timestampMs: Long,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
+    ): Long = java.time.Instant.ofEpochMilli(timestampMs).atZone(zoneId).toLocalDate().toEpochDay()
 }
