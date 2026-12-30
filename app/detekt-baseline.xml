@@ -1,0 +1,107 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:FormatUtils.kt$FormatUtils$secPerKm &lt;= 0.0 || secPerKm.isNaN() || secPerKm.isInfinite() || secPerKm &gt; 3600.0</ID>
+    <ID>ComplexCondition:KalmanLocationFilter.kt$KalmanLocationFilter$lat.isNaN() || lon.isNaN() || (lat == 0.0 &amp;&amp; lon == 0.0)</ID>
+    <ID>ComplexCondition:RouteMapView.kt$visibleGeo.size &gt;= 2 &amp;&amp; !followUser &amp;&amp; recenterNonce &gt;= 0 &amp;&amp; replayFraction &gt;= 0.99f</ID>
+    <ID>ComplexCondition:TrackingForegroundService.kt$TrackingForegroundService$!indoorMode &amp;&amp; prefs.current.autoPauseEnabled &amp;&amp; secSinceMove &gt;= 10L &amp;&amp; totalDistanceM &gt; 35.0</ID>
+    <ID>CyclomaticComplexMethod:ActivityDetailScreen.kt$@Composable fun ActivityDetailScreen( activity: ActivityEntity, splits: List&lt;SplitEntity&gt;, settings: UserSettings, onBack: () -&gt; Unit, onShareCard: () -&gt; Unit, onExportGpx: () -&gt; Unit, onUpdateMeta: (title: String, notes: String) -&gt; Unit, onDelete: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:CoachScreen.kt$@Composable fun CoachScreen( settings: UserSettings, report: TrainingLoadReport, onStartPreset: (IntervalPreset) -&gt; Unit, onStartFreeRun: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:GpxImporter.kt$GpxImporter$fun parse(xml: String, weightKg: Float = 72f): ImportedGpxWorkout?</ID>
+    <ID>CyclomaticComplexMethod:LiveTrackScreen.kt$@Composable fun LiveTrackScreen( settings: UserSettings, state: LiveTrackingState, gear: List&lt;GearEntity&gt;, onStart: (ActivityType, Boolean) -&gt; Unit, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onLap: () -&gt; Unit, onSelectType: (ActivityType) -&gt; Unit, onChangeMapStyle: (MapStyle) -&gt; Unit, onSave: (title: String, notes: String, shoeId: Long?, effort: Int) -&gt; Unit, onDiscard: () -&gt; Unit, onRequestPermissions: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$override fun onCreate(savedInstanceState: Bundle?)</ID>
+    <ID>CyclomaticComplexMethod:PedometerScreen.kt$@Composable fun PedometerScreen( settings: UserSettings, pedometer: DailyPedometerState, recentDays: List&lt;DailyStepsEntity&gt;, onBack: () -&gt; Unit, onTogglePause: () -&gt; Unit, onResetToday: () -&gt; Unit, onUpdateSettings: ((UserSettings) -&gt; UserSettings) -&gt; Unit, onStartService: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:ProfileScreen.kt$@Composable fun ProfileScreen( settings: UserSettings, stats: DashboardStats, prs: List&lt;PersonalRecordEntity&gt;, achievements: List&lt;Achievement&gt;, gear: List&lt;GearEntity&gt;, onUpdateSettings: ((UserSettings) -&gt; UserSettings) -&gt; Unit, onAddGear: (name: String, brand: String, maxKm: Double) -&gt; Unit, onDeleteGear: (Long) -&gt; Unit, onExportJson: () -&gt; Unit, onResetAllData: () -&gt; Unit, onOpenPedometer: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:RouteMapView.kt$@Composable fun RealInteractiveMap( routePoints: List&lt;RouteLatLon&gt;, currentLat: Double?, currentLon: Double?, glassTheme: GlassTheme, mapStyle: MapStyle, modifier: Modifier = Modifier, followUser: Boolean = true, interactive: Boolean = true, recenterNonce: Int = 0, replayFraction: Float = 1f, routeColorOverride: Color? = null )</ID>
+    <ID>CyclomaticComplexMethod:SummaryCardGenerator.kt$SummaryCardGenerator$fun shareSummaryCard( context: Context, activity: ActivityEntity, userName: String, unit: UnitSystem, isFa: Boolean )</ID>
+    <ID>ForEachOnRange:LiveTrackScreen.kt$1..5</ID>
+    <ID>LargeClass:TrackingForegroundService.kt$TrackingForegroundService : LifecycleServiceLocationListenerOnInitListener</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$Box(modifier = Modifier.fillMaxWidth(speedRatio).height(10.dp).clip(RoundedCornerShape(5.dp)).background(if (isFastest) p.accentGold else Color.White.copy(alpha = 0.72f)))</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$GlassMetricPill(if (activity.strideLengthM &gt; 0.2) String.format("%.2f m", activity.strideLengthM) else "--", L.stride(isFa), Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isFa) "عنوان" else "Title") }, singleLine = true, colors = fc)</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$Text(FormatUtils.formatElevation(sp.elevationDiffM, unit), style = MaterialTheme.typography.labelSmall, color = p.textMuted, modifier = Modifier.width(42.dp))</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$Text(FormatUtils.formatPaceWithUnit(sp.paceSecPerKm, unit), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = if (isFastest) p.accentGold else p.textPrimary, modifier = Modifier.width(78.dp))</ID>
+    <ID>MaxLineLength:ActivityDetailScreen.kt$colors = SliderDefaults.colors(thumbColor = p.textPrimary, activeTrackColor = p.accentGold, inactiveTrackColor = Color.White.copy(alpha = 0.2f))</ID>
+    <ID>MaxLineLength:ActivityFeedScreen.kt$Text("${FormatUtils.relativeTime(act.startTimeMs, isFa)} • ${type.label(isFa)}", style = MaterialTheme.typography.labelMedium, color = p.textMuted)</ID>
+    <ID>MaxLineLength:ActivityFeedScreen.kt$Text("${L.elevation(isFa)}: ${FormatUtils.formatElevation(act.elevationGainM, unit)}", style = MaterialTheme.typography.bodyMedium, color = p.textSecondary)</ID>
+    <ID>MaxLineLength:ActivityFeedScreen.kt$Text(settings.displayName(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text("\u2066${report.easyPercent}% / ${report.hardPercent}%\u2069", style = MaterialTheme.typography.labelMedium, color = p.textPrimary, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text(FormatUtils.formatDuration((pred.predictedSec * 1000.0).toLong()), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = p.textPrimary, maxLines = 1)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text(if (isFa) "+${report.weekChangePct}% حجم" else "+${report.weekChangePct}% vol", fontSize = 10.sp, color = p.accentCoral, fontWeight = FontWeight.Bold)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text(if (isFa) "تعادل ۸۰/۲۰ (آسان / پرفشار)" else "80/20 Polarized Split", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text(if (isFa) "تمرین‌های اینتروال هدایت‌شده" else "Guided Interval Workouts", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$Text(if (isFa) "پیش‌بینی مسابقه و VDOT" else "VDOT &amp; Race Predictor", style = MaterialTheme.typography.titleLarge, color = p.textPrimary)</ID>
+    <ID>MaxLineLength:CoachScreen.kt$text = "\u2066${FormatUtils.formatPace(z.minSecPerKm, unit)}–${FormatUtils.formatPace(z.maxSecPerKm, unit)}${unit.paceUnit}\u2069"</ID>
+    <ID>MaxLineLength:CoachScreen.kt$text = if (isFa) "برای محاسبه دقیق VDOT، پیش‌بینی زمان ۵K تا ماراتن و نواحی پیس تمرینی، یک دویدن حداقل ۸۰۰ متری ثبت یا فایل GPX وارد کنید." else "Log or import a real run of at least 800m to unlock your VDOT, race finish predictions, and custom pace zones."</ID>
+    <ID>MaxLineLength:GpxExporter.kt$GpxExporter$""" &lt;trkpt lat="${p.lat}" lon="${p.lon}"&gt;&lt;ele&gt;${"%.1f".format(Locale.US, p.altM)}&lt;/ele&gt;&lt;time&gt;${isoFormat.format(Date(p.timestampMs))}&lt;/time&gt;&lt;/trkpt&gt;"""</ID>
+    <ID>MaxLineLength:GpxExporter.kt$GpxExporter$""" &lt;trkpt lat="${p.lat}" lon="${p.lon}"&gt;&lt;ele&gt;${"%.1f".format(Locale.US, p.altM)}&lt;/ele&gt;&lt;time&gt;${isoFormat.format(Date(ts))}&lt;/time&gt;&lt;/trkpt&gt;"""</ID>
+    <ID>MaxLineLength:HomeScreen.kt$OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(if (isFa) "یادداشت (اختیاری)" else "Notes (optional)") }, colors = fc)</ID>
+    <ID>MaxLineLength:HomeScreen.kt$OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isFa) "عنوان" else "Title") }, singleLine = true, colors = fc)</ID>
+    <ID>MaxLineLength:HomeScreen.kt$Text(FormatUtils.formatDistanceWithUnit(act.distanceMeters, unit, 1), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:HomeScreen.kt$Text(L.noNotifications(isFa), style = MaterialTheme.typography.bodyMedium, color = p.textMuted, modifier = Modifier.padding(vertical = 24.dp))</ID>
+    <ID>MaxLineLength:HomeScreen.kt$Text(if (isFa) n.titleFa else n.titleEn, style = MaterialTheme.typography.titleMedium, color = if (n.type == "PR") p.accentGold else p.textPrimary)</ID>
+    <ID>MaxLineLength:LiveTrackScreen.kt$LiveMetricBadge(Icons.Rounded.Speed, FormatUtils.formatPaceWithUnit(state.avgPaceSecPerKm, unit), L.avgPace(isFa), Modifier.weight(1f), state.isPrPace)</ID>
+    <ID>MaxLineLength:LiveTrackScreen.kt$OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(if (isFa) "یادداشت‌ها" else "Notes") }, colors = fc, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:LiveTrackScreen.kt$OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (isFa) "عنوان تمرین" else "Title") }, singleLine = true, colors = fc, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:LiveTrackScreen.kt$else -&gt; append(if (settings.indoorSensorMode) L.indoorMode(isFa) else L.openInGoogleMaps(isFa).let { if (isFa) "آماده ردیابی واقعی GPS" else "Ready for live GPS" })</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("100km", "Century Runner", "دونده صد کیلومتری", "Log 100 total kilometers", "ثبت مجموع ۱۰۰ کیلومتر", totalKm &gt;= 100.0, (totalKm / 100.0).toFloat().coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("10k", "10K Club", "باشگاه ۱۰K", "Cover 10 km in a single session", "۱۰ کیلومتر در یک جلسه", maxSingleKm &gt;= 10.0, (maxSingleKm / 10.0).toFloat().coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("50km", "50 km Voyager", "مسافر ۵۰ کیلومتر", "Log 50 total kilometers", "ثبت مجموع ۵۰ کیلومتر", totalKm &gt;= 50.0, (totalKm / 50.0).toFloat().coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("5k", "5K Finisher", "پایان‌دهنده ۵K", "Cover 5 km in a single session", "۵ کیلومتر در یک جلسه", maxSingleKm &gt;= 5.0, (maxSingleKm / 5.0).toFloat().coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("climb", "Mountain Goat", "فاتح ارتفاع", "Gain 500 m total elevation", "صعود مجموع ۵۰۰ متر", stats.totalElevationM &gt;= 500.0, (stats.totalElevationM / 500.0).toFloat().coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("early", "Early Bird", "سحرخیز", "Finish a morning session before 8 AM", "یک تمرین صبحگاهی قبل از ساعت ۸", hasEarly, if (hasEarly) 1f else 0f)</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("first", "First Stride", "اولین گام", "Complete your first local workout", "اولین تمرین خود را ثبت کنید", activities.isNotEmpty(), if (activities.isNotEmpty()) 1f else 0f)</ID>
+    <ID>MaxLineLength:MetricsCalculator.kt$MetricsCalculator$Achievement("streak7", "7-Day Flame", "شعله ۷ روزه", "Keep a 7-day active streak", "۷ روز پیاپی فعالیت", stats.longestStreakDays &gt;= 7, (stats.longestStreakDays / 7f).coerceIn(0f, 1f))</ID>
+    <ID>MaxLineLength:OnboardingScreen.kt$text = if (isFa) "تمام اطلاعات فقط روی گوشی شما ذخیره می‌شود — بدون ثبت‌نام یا کلود." else "All data stays strictly on your phone — no account, no cloud."</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text("\u2066$strideCm cm\u2069 (${(settings.strideCalibrationFactor * 100).roundToInt()}%)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = p.accentGold)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text("\u2066${g / 1000}K\u2069", color = p.textPrimary, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text(if (isFa) "حساسیت فیلتر ضد لرزش (حالت سنسور IMU)" else "Anti-Shake Sensitivity (IMU Fallback)", style = MaterialTheme.typography.labelMedium, color = p.textSecondary)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text(if (isFa) "کالیبراسیون و تنظیمات دقت" else "Calibration &amp; Accuracy", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text(if (isFa) "گزارش ۷ روز گذشته" else "7-Day Step History", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$Text(s.label(isFa), color = p.textPrimary, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1)</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$text = if (isFa) "جمع: \u2066${String.format(Locale.US, "%,d", weeklyTotal)}\u2069" else "Total: ${String.format(Locale.US, "%,d", weeklyTotal)}"</ID>
+    <ID>MaxLineLength:PedometerScreen.kt$text = { Text(if (isFa) "شمارش امروز به صفر برمی‌گردد ولی سابقه روزهای قبل حفظ می‌شود." else "Today's count will reset to zero. Previous days stay saved.", color = p.textSecondary) }</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$.</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Box(modifier = Modifier.fillMaxWidth(a.progress).height(5.dp).clip(RoundedCornerShape(3.dp)).background(if (a.unlocked) p.accentGold else p.textSecondary))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Box(modifier = Modifier.fillMaxWidth(ratio).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (ratio &gt; 0.85f) p.accentCoral else p.accentEmerald))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$GlassMetricPill(FormatUtils.formatDistanceWithUnit(stats.totalDistanceMeters, unit, 1), if (isFa) "مجموع" else "Lifetime", Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Icon(Icons.Rounded.DeleteOutline, "Delete", tint = p.textMuted, modifier = Modifier.size(18.dp).clickable { onDeleteGear(g.id) })</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = brand, onValueChange = { brand = it }, label = { Text(if (isFa) "برند" else "Brand") }, singleLine = true, colors = fieldColors)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = goal, onValueChange = { goal = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "هدف هفتگی (km)" else "Weekly Goal (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = height, onValueChange = { height = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "قد (cm)" else "Height") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = maxKm, onValueChange = { maxKm = it.filter(Char::isDigit).take(4) }, label = { Text(if (isFa) "هدف کیلومتر" else "Max km") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام مدل" else "Model Name") }, singleLine = true, colors = fieldColors)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (isFa) "نام" else "Name") }, singleLine = true, colors = fieldColors)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$OutlinedTextField(value = weight, onValueChange = { weight = it.filter(Char::isDigit).take(3) }, label = { Text(if (isFa) "وزن (kg)" else "Weight") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$PrGlassTile(if (isFa) "بیشترین صعود" else "Max Climb", prMap["MOST_ELEVATION"]?.let { FormatUtils.formatElevation(it.value, unit) } ?: "--", Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$PrGlassTile(if (isFa) "طولانی‌ترین" else "Longest", prMap["LONGEST_RUN"]?.let { FormatUtils.formatDistanceWithUnit(it.value, unit, 1) } ?: "--", Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$SettingChipRow</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$SettingSwitchRow(if (isFa) "توقف خودکار (Auto-Pause)" else "Auto-Pause", settings.autoPauseEnabled) { v -&gt; onUpdateSettings { it.copy(autoPauseEnabled = v) } }</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$SettingSwitchRow(if (isFa) "حالت تردمیل / داخل سالن (سنسور قدم)" else "Indoor Treadmill Mode (Step Sensor)", settings.indoorSensorMode) { v -&gt; onUpdateSettings { it.copy(indoorSensorMode = v) } }</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$SettingSwitchRow(if (isFa) "مربی صوتی (Audio Coach)" else "Audio Coach (TTS)", settings.audioCoachEnabled) { v -&gt; onUpdateSettings { it.copy(audioCoachEnabled = v) } }</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$SettingSwitchRow(if (isFa) "یادآور روزانه استریک" else "Daily Streak Reminder", settings.reminderEnabled) { v -&gt; onUpdateSettings { it.copy(reminderEnabled = v) } }</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text("${FormatUtils.formatDistance(g.distanceMeters, unit, 1)} / ${FormatUtils.formatDistanceWithUnit(g.maxDistanceMeters, unit, 0)}", style = MaterialTheme.typography.labelSmall, color = p.textMuted)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text(if (isFa) "ضد لرزش • طول گام • گزارش ۷ روزه" else "Anti-shake • Stride length • 7-day history", style = MaterialTheme.typography.labelSmall, color = p.textMuted)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text(if (isFa) "قدم‌شمار دقیق و کالیبراسیون" else "Smart Pedometer &amp; Calibration", style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text(if (isFa) a.titleFa else a.titleEn, style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = if (a.unlocked) p.textPrimary else p.textMuted, maxLines = 1)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Normal), color = p.textPrimary, maxLines = 1)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$Text(settings.displayName().take(2).uppercase(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = p.textPrimary)</ID>
+    <ID>MaxLineLength:ProfileScreen.kt$text = { Text(if (isFa) "تمامی تمرین‌ها، رکوردها و تجهیزات ذخیره شده روی این گوشی برای همیشه پاک می‌شوند." else "All local workouts, PRs, notifications, and gear will be permanently deleted.", color = p.textSecondary) }</ID>
+    <ID>MaxLineLength:Strings.kt$L$fun confirmDeleteBody(isFa: Boolean)</ID>
+    <ID>MaxLineLength:Strings.kt$L$fun noWorkoutsBody(isFa: Boolean)</ID>
+    <ID>MaxLineLength:TrackingForegroundService.kt$TrackingForegroundService$val body = "${FormatUtils.formatDistanceWithUnit(totalDistanceM, unit)} • ${FormatUtils.formatPaceWithUnit(split.paceSecPerKm, unit)} • ${FormatUtils.formatDuration(movingMs)}"</ID>
+    <ID>MaxLineLength:TrackingForegroundService.kt$TrackingForegroundService$val text = "${FormatUtils.formatDuration(st.movingDurationMs)} • ${FormatUtils.formatPaceWithUnit(st.avgPaceSecPerKm, unit)} • ${FormatUtils.formatCalories(st.caloriesKcal)}"</ID>
+    <ID>MaxLineLength:TrainingCoachEngine.kt$TrainingCoachEngine$bodyEn = "Start gently with 1-minute light jogs and 90-second easy walks. Your VDOT, fitness curve, and custom paces unlock automatically after your first run!"</ID>
+    <ID>MaxLineLength:TrainingCoachEngine.kt$TrainingCoachEngine$bodyFa = "با ترکیب ملایم ۱ دقیقه دویدن سبک و ۹۰ ثانیه پیاده‌روی شروع کنید. بعد از اولین تمرین واقعی، VDOT، فرم آمادگی و پیس‌های اختصاصی شما خودکار فعال می‌شوند!"</ID>
+    <ID>NestedBlockDepth:GpxImporter.kt$GpxImporter$fun parse(xml: String, weightKg: Float = 72f): ImportedGpxWorkout?</ID>
+    <ID>ReturnCount:KalmanLocationFilter.kt$KalmanLocationFilter$fun process( lat: Double, lon: Double, accuracyM: Float, reportedSpeedMps: Float, timestampMs: Long, maxAccuracyM: Float, maxRealisticSpeedMps: Double, speedAccuracyMps: Float = 0f, imuMotionScale: Float = 1.0f, imuStationary: Boolean = false ): FilteredFix</ID>
+    <ID>TooManyFunctions:Daos.kt$ActivityDao</ID>
+    <ID>TooManyFunctions:MainViewModel.kt$MainViewModel : AndroidViewModel</ID>
+    <ID>TooManyFunctions:Strings.kt$L</ID>
+    <ID>TooManyFunctions:TrackingForegroundService.kt$TrackingForegroundService : LifecycleServiceLocationListenerOnInitListener</ID>
+    <ID>UnusedParameter:LiquidGlass.kt$cornerRadius: Dp = 26.dp</ID>
+    <ID>UnusedParameter:LiquidGlass.kt$elevation: Dp = 0.dp</ID>
+    <ID>UnusedParameter:LiquidGlass.kt$enableShader: Boolean = true</ID>
+  </CurrentIssues>
+</SmellBaseline>

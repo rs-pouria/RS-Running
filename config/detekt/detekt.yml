@@ -1,0 +1,74 @@
+build:
+  maxIssues: 0
+  excludeCorrectable: false
+
+config:
+  validation: true
+  warningsAsErrors: false
+
+complexity:
+  active: true
+  CyclomaticComplexMethod:
+    threshold: 25
+  LongMethod:
+    active: false # Compose screens are intentionally declarative and split incrementally
+  LongParameterList:
+    active: false # Compose UI composables accept state + callback parameters
+  TooManyFunctions:
+    thresholdInFiles: 25
+    thresholdInClasses: 25
+    thresholdInObjects: 25
+  NestedBlockDepth:
+    threshold: 5
+
+coroutines:
+  active: true
+  GlobalCoroutineUsage:
+    active: true
+  RedundantSuspendModifier:
+    active: true
+  SuspendFunWithFlowReturnType:
+    active: true
+
+empty-blocks:
+  active: true
+
+exceptions:
+  active: true
+  TooGenericExceptionCaught:
+    active: false # Android hardware/sensor/IPC calls legitimately guard with runCatching
+  SwallowedException:
+    active: false
+
+naming:
+  active: true
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][_A-Z0-9]*|[a-z][A-Za-z0-9]*'
+  MatchingDeclarationName:
+    active: false
+
+performance:
+  active: true
+  SpreadOperator:
+    active: false
+
+potential-bugs:
+  active: true
+  ImplicitDefaultLocale:
+    active: false
+
+style:
+  active: true
+  MagicNumber:
+    active: false # Physics/UI constants are documented inline
+  MaxLineLength:
+    maxLineLength: 160
+  ReturnCount:
+    max: 6
+  ThrowsCount:
+    max: 4
+  WildcardImport:
+    active: true
+    excludeImports: ['java.util.*']
