@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Legacy Android Auto Backup rules (API 26-30).
+  RS Running is 100% local / zero cloud: exclude cloud auto-backup by default.
+  Users restore across phones via explicit JSON backup/restore (SAF) or cable device transfer.
+-->
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="datastore/" />
+</full-backup-content>

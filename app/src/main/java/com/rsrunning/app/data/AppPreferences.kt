@@ -148,6 +148,14 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("goal_celebrated_date", "") ?: ""
         set(value) { prefs.edit().putString("goal_celebrated_date", value).apply() }
 
+    var autoBackupFolderUri: String
+        get() = prefs.getString("auto_backup_folder_uri", "") ?: ""
+        set(value) { prefs.edit().putString("auto_backup_folder_uri", value).apply() }
+
+    var missingFaTtsNotified: Boolean
+        get() = prefs.getBoolean("missing_fa_tts_notified", false)
+        set(value) { prefs.edit().putBoolean("missing_fa_tts_notified", value).apply() }
+
     var legacySamplesPurged: Boolean
         get() = prefs.getBoolean("legacy_samples_purged_v2", false)
         set(value) { prefs.edit().putBoolean("legacy_samples_purged_v2", value).apply() }
